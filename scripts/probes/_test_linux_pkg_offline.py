@@ -45,29 +45,16 @@ PACK = read("scripts/pack-profile-plugin.sh")
 ACT = read("app/src/main/java/app/dsh/mobile/LinuxActivity.kt")
 PROV = read("app/src/main/java/app/dsh/mobile/engine/ProfilePluginProvisioner.kt")
 
-print("=== A. 装包成功判据不再依赖 apk 进程 ===")
+print("=== A. APK 装包判据已随 Alpine 移除 ===")
+ok("A1 LinuxPackageManager 不再调用 apk info",
+   'apk info' not in PKG and 'apk add' not in PKG)
+ok("A2 LinuxPackageManager 不再读 apk 数据库",
+   'lib/apk/db/installed' not in PKG)
+ok("A3 Ubuntu-only 包管理器只走 apt/dpkg",
+   'dpkg-query' in PKG and '/sbin/apk' not in PKG)
+ok("A4 已删除 allInstalled(apk) 辅助函数",
+   'private fun allInstalled(' not in PKG)
 
-# A1 函数体里不能再出现 apk info -e
-m = re.search(r"private fun allInstalled\(packages: List<String>(?:, option: LinuxRootfsCatalog\.Option)?\): Boolean =(.*?)\n\n",
-              PKG, re.S)
-body = m.group(1) if m else ""
-ok("A1 allInstalled 不再调 apk info -e",
-   body != "" and '"info"' not in body and '"-e"' not in body,
-   "apk info -e 在无 root 容器里同样会被 post-install 的 pipe() 失败波及，兜底形同虚设")
-
-ok("A2 allInstalled 直接读 apk 数据库文件",
-   'lib/apk/db/installed' in body,
-   "数据库是 apk 的权威记账：装成功的包一定在里面")
-
-ok("A3 解析 P: 行取包名",
-   "'P'" in body and "':'" in body,
-   "installed 文件是段落式文本，P: 才是包名")
-
-ok("A4 数据库文件不存在时保守返回 false",
-   "db.isFile" in body and "defaultValue" not in body,
-   "文件缺失说明根本没装过，不能报成功")
-
-print()
 print("=== B. 打包脚本剥掉不实装的依赖声明 ===")
 
 ok("B1 脚本里有离线化步骤",
@@ -93,34 +80,12 @@ ok("B4 只改解包副本，不动上游原件",
    "改上游 tgz 会破坏 npm 上的包与 sha256 校验")
 
 print()
-print("=== C. 用户能看到「ERROR 但不是失败」的解释 ===")
+print("=== C. APK 触发器噪声说明已随 Alpine 移除 ===")
+ok("C1 linux_pkg_trigger_note 不再接入 LinuxPackageManager",
+   'linux_pkg_trigger_note' not in PKG)
+ok("C2 APK 触发噪声判断已移除",
+   'triggersMayBeNoisy' not in PKG)
 
-# ★两条断言缺一不可，各自挡一种改法：
-#   · C1 挡「把说明文案删掉」—— 说明本身必须存在
-#   · C2 挡「说明只在退出码非 0 时出现」—— 触发判断必须参与分支条件
-#
-# 第一版只写了 C2 形态的判据（查两个字符串是否存在），而把条件从
-# `verified && r.ok && !triggersMayBeNoisy` 改回 `verified && r.ok` 时
-# 两处字符串都还在、断言照样绿 —— 反向验证实测过。反过来只写 C1 也不行：
-# 把条件改坏时说明仍在文件里。所以两条必须同时存在。
-ok("C1 说明文案存在于 install() 的成功分支",
-   "linux_pkg_trigger_note" in PKG,
-   "实测设备输出 OK: 76 MiB 后面紧跟 ERROR: 7 errors，用户会以为没装上")
-
-_c1_cond = re.search(r"if \(verified && r\.ok([^)]*)\)", PKG)
-ok("C2 「触发噪声」判断真的参与了成功分支的条件",
-   _c1_cond is not None and "triggersMayBeNoisy" in _c1_cond.group(1),
-   "只定义不参与就等于没有：实测同一台设备两次装 nodejs，一次 exit≠0、"
-   "一次 exit=0 却仍有 ERROR，说明挂在单一分支上必然漏")
-
-ok("C2 说明文案五语齐全",
-   all(
-       ('name="linux_pkg_trigger_note"' in read("app/src/main/res/%s/strings.xml" % d))
-       for d in ("values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th")
-   ),
-   "缺一语就会在对应语言下显示英文兜底")
-
-print()
 print("=== D. DNS 代理有落盘诊断 ===")
 
 DNS = read("app/src/main/java/app/dsh/mobile/engine/LinuxDnsProxy.kt")

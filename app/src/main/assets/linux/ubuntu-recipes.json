@@ -1,0 +1,1602 @@
+{
+  "format": 1,
+  "distro": "ubuntu-24.04",
+  "recipes": [
+    {
+      "id": "python",
+      "packages": [
+        "python3",
+        "python3-pip"
+      ],
+      "versions": [],
+      "bins": [
+        "python3",
+        "pip3"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install python3 python3-pip",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' python3 | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-pip | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "openjdk-17",
+      "packages": [
+        "openjdk-17-jdk"
+      ],
+      "versions": [
+        {
+          "id": "openjdk8",
+          "label": "OpenJDK 8",
+          "packages": [
+            "openjdk-8-jdk"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openjdk-8-jdk",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' openjdk-8-jdk | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "openjdk11",
+          "label": "OpenJDK 11",
+          "packages": [
+            "openjdk-11-jdk"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openjdk-11-jdk",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' openjdk-11-jdk | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "openjdk17",
+          "label": "OpenJDK 17",
+          "packages": [
+            "openjdk-17-jdk"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openjdk-17-jdk",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' openjdk-17-jdk | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "openjdk21",
+          "label": "OpenJDK 21",
+          "packages": [
+            "openjdk-21-jdk"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openjdk-21-jdk",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' openjdk-21-jdk | grep -q 'install ok installed'"
+          ]
+        }
+      ],
+      "bins": [
+        "java",
+        "javac",
+        "jar"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openjdk-17-jdk",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' openjdk-17-jdk | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "golang",
+      "packages": [
+        "golang"
+      ],
+      "versions": [],
+      "bins": [
+        "go",
+        "gofmt"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install golang",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' golang | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "rust",
+      "packages": [
+        "rustc",
+        "cargo"
+      ],
+      "versions": [],
+      "bins": [
+        "rustc",
+        "cargo"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install rustc cargo",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' rustc | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' cargo | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "ruby",
+      "packages": [
+        "ruby"
+      ],
+      "versions": [],
+      "bins": [
+        "ruby",
+        "gem"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ruby",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' ruby | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "php",
+      "packages": [
+        "php"
+      ],
+      "versions": [
+        {
+          "id": "php82",
+          "label": "PHP 8.2",
+          "packages": [],
+          "unavailable": "PHP 8.2 is not packaged by Ubuntu 24.04"
+        },
+        {
+          "id": "php83",
+          "label": "PHP 8.3",
+          "packages": [
+            "php8.3"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install php8.3",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' php8.3 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "php84",
+          "label": "PHP 8.4",
+          "packages": [],
+          "unavailable": "PHP 8.4 is not packaged by Ubuntu 24.04"
+        }
+      ],
+      "bins": [
+        "php"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install php",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' php | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "lua",
+      "packages": [
+        "lua5.4",
+        "libreadline-dev"
+      ],
+      "versions": [
+        {
+          "id": "lua5.1",
+          "label": "Lua 5.1",
+          "packages": [
+            "lua5.1"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install lua5.1",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' lua5.1 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "lua5.2",
+          "label": "Lua 5.2",
+          "packages": [
+            "lua5.2"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install lua5.2",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' lua5.2 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "lua5.3",
+          "label": "Lua 5.3",
+          "packages": [
+            "lua5.3"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install lua5.3",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' lua5.3 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "lua5.4",
+          "label": "Lua 5.4",
+          "packages": [
+            "lua5.4"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install lua5.4",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' lua5.4 | grep -q 'install ok installed'"
+          ]
+        }
+      ],
+      "bins": [
+        "lua"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install lua5.4 libreadline-dev",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' lua5.4 | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libreadline-dev | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "perl",
+      "packages": [
+        "perl"
+      ],
+      "versions": [],
+      "bins": [
+        "perl"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install perl",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' perl | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "zig",
+      "packages": [],
+      "versions": [],
+      "bins": [
+        "zig"
+      ],
+      "partial": [
+        "zig"
+      ],
+      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
+    },
+    {
+      "id": "bun",
+      "packages": [],
+      "versions": [],
+      "bins": [
+        "bun",
+        "bunx"
+      ],
+      "partial": [
+        "bun"
+      ],
+      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
+    },
+    {
+      "id": "mono",
+      "packages": [
+        "mono-complete"
+      ],
+      "versions": [],
+      "bins": [
+        "mono",
+        "mcs",
+        "csc"
+      ],
+      "partial": [
+        "mono-libs"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install mono-complete",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' mono-complete | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "dotnet",
+      "packages": [
+        "dotnet-sdk-8.0"
+      ],
+      "versions": [],
+      "bins": [
+        "dotnet"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install dotnet-sdk-8.0",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' dotnet-sdk-8.0 | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "clang",
+      "packages": [
+        "clang",
+        "make",
+        "libc6-dev"
+      ],
+      "versions": [
+        {
+          "id": "clang15",
+          "label": "Clang 15",
+          "packages": [
+            "clang-15"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install clang-15",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' clang-15 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "clang16",
+          "label": "Clang 16",
+          "packages": [
+            "clang-16"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install clang-16",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' clang-16 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "clang17",
+          "label": "Clang 17",
+          "packages": [
+            "clang-17"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install clang-17",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' clang-17 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "clang18",
+          "label": "Clang 18",
+          "packages": [
+            "clang-18"
+          ],
+          "install": [
+            "apt-get -o APT::Sandbox::User= update",
+            "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install clang-18",
+            "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+            "/bin/sh /etc/dsh-glibc-quirks.sh",
+            "/usr/bin/dpkg --force-not-root --configure -a"
+          ],
+          "verify": [
+            "dpkg-query -W -f='${Status}' clang-18 | grep -q 'install ok installed'"
+          ]
+        },
+        {
+          "id": "clang19",
+          "label": "Clang 19",
+          "packages": [],
+          "unavailable": "Clang 19 is not packaged by Ubuntu 24.04"
+        },
+        {
+          "id": "clang20",
+          "label": "Clang 20",
+          "packages": [],
+          "unavailable": "Clang 20 is not packaged by Ubuntu 24.04"
+        }
+      ],
+      "bins": [
+        "clang",
+        "clang++",
+        "make"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install clang make libc6-dev",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' clang | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' make | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libc6-dev | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "git",
+      "packages": [
+        "git"
+      ],
+      "versions": [],
+      "bins": [
+        "git"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install git",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' git | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "archivers",
+      "packages": [
+        "zip",
+        "unzip",
+        "xz-utils",
+        "bzip2"
+      ],
+      "versions": [],
+      "bins": [
+        "zip",
+        "unzip",
+        "xz"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install zip unzip xz-utils bzip2",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' zip | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' unzip | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' xz-utils | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' bzip2 | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "android-buildtools",
+      "packages": [
+        "aapt",
+        "apksigner",
+        "gradle",
+        "zipalign"
+      ],
+      "versions": [],
+      "bins": [
+        "aapt",
+        "aapt2",
+        "apksigner",
+        "gradle",
+        "d8",
+        "zipalign"
+      ],
+      "partial": [
+        "aapt2",
+        "d8"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install aapt apksigner gradle zipalign",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' aapt | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' apksigner | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' gradle | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' zipalign | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "cmake",
+      "packages": [
+        "cmake"
+      ],
+      "versions": [],
+      "bins": [
+        "cmake"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install cmake",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' cmake | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "make",
+      "packages": [
+        "make"
+      ],
+      "versions": [],
+      "bins": [
+        "make"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install make",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' make | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "binutils",
+      "packages": [
+        "binutils"
+      ],
+      "versions": [],
+      "bins": [
+        "as",
+        "ld",
+        "ar",
+        "nm",
+        "objdump",
+        "strip"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install binutils",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' binutils | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "autotools",
+      "packages": [
+        "autoconf",
+        "automake",
+        "libtool"
+      ],
+      "versions": [],
+      "bins": [
+        "autoconf",
+        "automake",
+        "libtool",
+        "aclocal",
+        "autoreconf"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install autoconf automake libtool",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' autoconf | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' automake | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libtool | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "pkgconf",
+      "packages": [
+        "pkg-config"
+      ],
+      "versions": [],
+      "bins": [
+        "pkg-config"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install pkg-config",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' pkg-config | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "meson",
+      "packages": [
+        "ninja-build"
+      ],
+      "versions": [],
+      "bins": [
+        "ninja"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ninja-build",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' ninja-build | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "ccache",
+      "packages": [
+        "ccache"
+      ],
+      "versions": [],
+      "bins": [
+        "ccache"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ccache",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' ccache | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "bison-flex",
+      "packages": [
+        "bison",
+        "flex"
+      ],
+      "versions": [],
+      "bins": [
+        "bison",
+        "flex"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install bison flex",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' bison | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' flex | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "headers-c",
+      "packages": [
+        "openssl",
+        "zlib1g",
+        "zlib1g-dev",
+        "libc6-dev"
+      ],
+      "versions": [],
+      "bins": [
+        "openssl"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openssl zlib1g zlib1g-dev libc6-dev",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' openssl | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' zlib1g | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' zlib1g-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libc6-dev | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "nasm",
+      "packages": [
+        "nasm"
+      ],
+      "versions": [],
+      "bins": [
+        "nasm"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install nasm",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' nasm | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "sqlite",
+      "packages": [
+        "sqlite3"
+      ],
+      "versions": [],
+      "bins": [
+        "sqlite3"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install sqlite3",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' sqlite3 | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "ffmpeg",
+      "packages": [
+        "ffmpeg"
+      ],
+      "versions": [],
+      "bins": [
+        "ffmpeg",
+        "ffprobe"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ffmpeg",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' ffmpeg | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "imagemagick",
+      "packages": [
+        "imagemagick"
+      ],
+      "versions": [],
+      "bins": [
+        "magick",
+        "convert"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install imagemagick",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' imagemagick | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "openssh",
+      "packages": [
+        "openssh-client"
+      ],
+      "versions": [],
+      "bins": [
+        "ssh",
+        "scp"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openssh-client",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' openssh-client | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "android-tools",
+      "packages": [
+        "adb",
+        "fastboot"
+      ],
+      "versions": [],
+      "bins": [
+        "adb",
+        "fastboot"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install adb fastboot",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' adb | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' fastboot | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "vim",
+      "packages": [
+        "vim"
+      ],
+      "versions": [],
+      "bins": [
+        "vim"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install vim",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' vim | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "llama-cpp",
+      "packages": [],
+      "versions": [],
+      "bins": [
+        "llama-server",
+        "llama-cli",
+        "llama-embedding"
+      ],
+      "partial": [
+        "llama-cpp"
+      ],
+      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
+    },
+    {
+      "id": "media-tools",
+      "packages": [
+        "mpv",
+        "sox",
+        "yt-dlp",
+        "ffmpegthumbnailer",
+        "mediainfo"
+      ],
+      "versions": [],
+      "bins": [
+        "mpv",
+        "sox",
+        "yt-dlp",
+        "ffmpegthumbnailer",
+        "mediainfo"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install mpv sox yt-dlp ffmpegthumbnailer mediainfo",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' mpv | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' sox | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' yt-dlp | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' ffmpegthumbnailer | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' mediainfo | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "gdb",
+      "packages": [
+        "gdb"
+      ],
+      "versions": [],
+      "bins": [
+        "gdb"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install gdb",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' gdb | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "strace",
+      "packages": [
+        "strace"
+      ],
+      "versions": [],
+      "bins": [
+        "strace"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install strace",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' strace | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "valgrind",
+      "packages": [
+        "valgrind"
+      ],
+      "versions": [],
+      "bins": [
+        "valgrind"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install valgrind",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' valgrind | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "coverage",
+      "packages": [
+        "gcovr",
+        "lcov"
+      ],
+      "versions": [],
+      "bins": [
+        "gcovr",
+        "lcov"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install gcovr lcov",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' gcovr | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' lcov | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "radare2",
+      "packages": [
+        "radare2"
+      ],
+      "versions": [],
+      "bins": [
+        "r2",
+        "rabin2",
+        "rasm2",
+        "radiff2"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install radare2",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' radare2 | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "binwalk",
+      "packages": [
+        "binwalk"
+      ],
+      "versions": [],
+      "bins": [
+        "binwalk"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install binwalk",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' binwalk | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "yara",
+      "packages": [
+        "yara"
+      ],
+      "versions": [],
+      "bins": [
+        "yara",
+        "yarac"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install yara",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' yara | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "patchelf",
+      "packages": [
+        "patchelf"
+      ],
+      "versions": [],
+      "bins": [
+        "patchelf"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install patchelf",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' patchelf | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "upx",
+      "packages": [
+        "upx-ucl"
+      ],
+      "versions": [],
+      "bins": [
+        "upx"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install upx-ucl",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' upx-ucl | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "hexdump",
+      "packages": [
+        "xxd",
+        "hexyl",
+        "bvi"
+      ],
+      "versions": [],
+      "bins": [
+        "xxd",
+        "hexyl",
+        "bvi"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install xxd hexyl bvi",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' xxd | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' hexyl | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' bvi | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "elfutils",
+      "packages": [
+        "elfutils"
+      ],
+      "versions": [],
+      "bins": [
+        "eu-readelf",
+        "eu-objdump",
+        "eu-nm",
+        "eu-strip"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install elfutils",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' elfutils | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "sleuthkit",
+      "packages": [
+        "sleuthkit"
+      ],
+      "versions": [],
+      "bins": [
+        "fls",
+        "icat",
+        "mmls",
+        "fsstat"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install sleuthkit",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' sleuthkit | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "ltrace",
+      "packages": [
+        "ltrace"
+      ],
+      "versions": [],
+      "bins": [
+        "ltrace"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ltrace",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' ltrace | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "net-tools",
+      "packages": [
+        "nmap",
+        "socat",
+        "netcat-openbsd"
+      ],
+      "versions": [],
+      "bins": [
+        "nmap",
+        "socat",
+        "netcat-openbsd"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install nmap socat netcat-openbsd",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' nmap | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' socat | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' netcat-openbsd | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "apk-reverse",
+      "packages": [
+        "apktool",
+        "openjdk-21-jdk"
+      ],
+      "versions": [],
+      "bins": [
+        "apktool",
+        "jadx",
+        "d2j-dex2jar"
+      ],
+      "partial": [
+        "jadx",
+        "dex2jar"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install apktool openjdk-21-jdk",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' apktool | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' openjdk-21-jdk | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "cross-arm-none-eabi",
+      "packages": [
+        "gcc-arm-none-eabi",
+        "openocd"
+      ],
+      "versions": [],
+      "bins": [
+        "arm-none-eabi-gcc",
+        "openocd"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install gcc-arm-none-eabi openocd",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' gcc-arm-none-eabi | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' openocd | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "cross-aarch64-elf",
+      "packages": [
+        "device-tree-compiler"
+      ],
+      "versions": [],
+      "bins": [
+        "aarch64-none-elf-gcc",
+        "dtc"
+      ],
+      "partial": [
+        "gcc-aarch64-none-elf"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install device-tree-compiler",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' device-tree-compiler | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "cli-tools",
+      "packages": [
+        "ripgrep",
+        "fd-find",
+        "bat",
+        "fzf",
+        "jq",
+        "eza",
+        "zoxide",
+        "tmux",
+        "htop",
+        "tree"
+      ],
+      "versions": [],
+      "bins": [
+        "rg",
+        "fd",
+        "bat",
+        "fzf",
+        "jq",
+        "eza",
+        "zoxide",
+        "tmux",
+        "htop",
+        "tree"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ripgrep fd-find bat fzf jq eza zoxide tmux htop tree",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' ripgrep | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' fd-find | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' bat | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' fzf | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' jq | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' eza | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' zoxide | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' tmux | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' htop | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' tree | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "shell-prompt",
+      "packages": [],
+      "versions": [],
+      "bins": [
+        "starship"
+      ],
+      "partial": [
+        "starship"
+      ],
+      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
+    },
+    {
+      "id": "uv",
+      "packages": [],
+      "versions": [],
+      "bins": [
+        "uv",
+        "uvx"
+      ],
+      "partial": [
+        "uv"
+      ],
+      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
+    },
+    {
+      "id": "pip-packaging",
+      "packages": [
+        "python3-poetry",
+        "pipx"
+      ],
+      "versions": [],
+      "bins": [
+        "poetry",
+        "pipx"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install python3-poetry pipx",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' python3-poetry | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' pipx | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "net-tunnel",
+      "packages": [
+        "wireguard-tools",
+        "n2n"
+      ],
+      "versions": [],
+      "bins": [
+        "wg",
+        "wg-quick",
+        "edge",
+        "supernode",
+        "frpc",
+        "frps"
+      ],
+      "partial": [
+        "frp"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install wireguard-tools n2n",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' wireguard-tools | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' n2n | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "net-cloudflared",
+      "packages": [],
+      "versions": [],
+      "bins": [
+        "cloudflared"
+      ],
+      "partial": [
+        "cloudflared"
+      ],
+      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
+    },
+    {
+      "id": "vpn-client",
+      "packages": [
+        "nebula",
+        "openvpn",
+        "openconnect"
+      ],
+      "versions": [],
+      "bins": [
+        "tailscale",
+        "nebula",
+        "openvpn",
+        "openconnect"
+      ],
+      "partial": [
+        "tailscale"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install nebula openvpn openconnect",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' nebula | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' openvpn | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' openconnect | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "net-capture",
+      "packages": [
+        "tcpdump",
+        "tshark",
+        "iftop",
+        "nethogs",
+        "mtr"
+      ],
+      "versions": [],
+      "bins": [
+        "tcpdump",
+        "tshark",
+        "iftop",
+        "nethogs",
+        "mtr"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install tcpdump tshark iftop nethogs mtr",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' tcpdump | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' tshark | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' iftop | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' nethogs | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' mtr | grep -q 'install ok installed'"
+      ]
+    },
+    {
+      "id": "net-bench",
+      "packages": [
+        "iperf3",
+        "traceroute"
+      ],
+      "versions": [],
+      "bins": [
+        "iperf3",
+        "traceroute"
+      ],
+      "install": [
+        "apt-get -o APT::Sandbox::User= update",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install iperf3 traceroute",
+        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
+        "/bin/sh /etc/dsh-glibc-quirks.sh",
+        "/usr/bin/dpkg --force-not-root --configure -a"
+      ],
+      "verify": [
+        "dpkg-query -W -f='${Status}' iperf3 | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' traceroute | grep -q 'install ok installed'"
+      ]
+    }
+  ]
+}

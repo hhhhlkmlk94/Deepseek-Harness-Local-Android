@@ -112,36 +112,30 @@ GATE_SCRIPT = read("app/src/main/assets/gates/dev-linux")
 
 print("=== A. 容器目录与形态 ===")
 
-ok("A1 Family 含 ALPINE_EDGE 且 id 稳定",
-   'ALPINE_EDGE("alpine323")' in CAT_C,
-   "改 id 会让已部署用户的目录找不到")
+ok("A1 目录只保留 Ubuntu",
+   'UBUNTU("ubuntu")' in CAT_C and 'ALPINE_EDGE' not in CAT_C)
 
-ok("A2 Flavor 有三个形态 BASE/DEV/GUI",
-   all(f'{n}(' in CAT_C for n in ("BASE", "DEV", "GUI")))
+ok("A2 形态只保留 BASE",
+   'BASE(' in CAT_C and 'DEV(' not in CAT_C and 'GUI(' not in CAT_C)
 
-ok("A3 DEV 形态带 build-base（编译能力的前提）",
-   'build-base' in CAT_C)
+ok("A3 不再携带 Alpine DEV 包清单",
+   'build-base' not in CAT_C)
 
-ok("A4 GUI 形态带 xvfb 与 xterm（触摸画面功能的前提）",
-   '"xvfb"' in CAT_C and '"xterm"' in CAT_C,
-   "缺任一个都会让「开始画面」报 not found")
+ok("A4 不再携带 Alpine GUI 包清单",
+   '"xvfb"' not in CAT_C and '"xterm"' not in CAT_C)
 
-ok("A5 catalog 对 APK 系展开 flavor、对 APT 系不展开",
-   re.search(r"flatMap\s*\{[^}]{0,200}pkgManager\s*!=\s*PackageManager\.APK", CAT_C) is not None,
-   "apt 的额外包要走两步法，本轮不展开")
+ok("A5 catalog 不再展开 APK flavor",
+   'PackageManager.APK' not in CAT_C and 'flatMap' not in CAT_C.split('val catalog')[1].split('val usableCatalog')[0])
 
-ok("A6 3.23 镜像 sha256 是实测的 64 位十六进制",
-   re.search(r'sha256\s*=\s*if \(IS_ARM64\)\s*"3f1bd6811370264cc363bb991ff15ac67621b239ea6e25ff2eb22af3d0641473"',
-             CAT_C) is not None,
-   "sha256 必须与官方 .sha256 一致，否则下载完校验失败")
+ok("A6 Ubuntu 镜像 sha256 仍是实测值",
+   'a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2' in CAT_C)
 
 ok("A7 flavor 与 family 分开存两个 key",
    'KEY_ACTIVE_FLAVOR' in CAT_C and 'KEY_ACTIVE = "active_family"' in CAT_C,
    "拼成一个串会让只有 family 的旧版本读不出来")
 
-ok("A8 active() 把 flavor 组合回来",
-   re.search(r"fun active\(ctx: Context\)[\s\S]{0,900}activeFlavor\(ctx\)", CAT_C) is not None,
-   "不组合的话切到 GUI 之后读回 BASE，额外包永远不装")
+ok("A8 active() 固定返回 BASE 形态",
+   re.search(r"fun active\(ctx: Context\)[\s\S]{0,500}Flavor\.BASE", CAT_C) is not None)
 
 print("=== B. 能力门 ===")
 
@@ -304,11 +298,9 @@ ok("E2f 标记已存在时不自愈（重试归 ensureBootstrapPackages）",
    re.search(r"bootstrapMarker\(option\)\.isFile[\s\S]{0,60}?\) return", _HB_C) is not None,
    "每次刷新都起容器核对，代价无谓")
 
-ok("E2g 环境层暴露 missingPackages 且按 pkgManager 分派",
-   "fun missingPackages(" in ENV_C
-   and re.search(r"missingPackages\([\s\S]{0,300}?PackageManager\.APK[\s\S]{0,60}?verifyApkInstalled", ENV_C) is not None
-   and re.search(r"PackageManager\.APT[\s\S]{0,60}?verifyAptInstalled", ENV_C) is not None,
-   "UI 层拿不到包管理器状态就只能退回猜文件")
+ok("E2g 环境层暴露 missingPackages 且走 APT 核对",
+   "fun missingPackages(" in ENV_C and "verifyAptInstalled" in ENV_C
+   and "PackageManager.APK" not in ENV_C)
 
 ok("D8 GUI 形态的可用性判据存在，且两架构产物都随包",
    "availableOnThisAbi" in CAT_C
@@ -380,46 +372,35 @@ _h4_seg = _h4_body[:_h4_first_apply + len(".apply()")] if _h4_first_apply >= 0 e
 ok("H4 setActiveExact 在同一个 edit() 里写两个 key",
    _h4_seg.count("edit(") == 1
    and "putString(KEY_ACTIVE, family.id)" in _h4_seg
-   and "putString(KEY_ACTIVE_FLAVOR, flavor.id)" in _h4_seg,
+   and "putString(KEY_ACTIVE_FLAVOR, Flavor.BASE.id)" in _h4_seg,
    "两次独立 apply 之间被杀会留下不一致；首段 edit 数=" + str(_h4_seg.count("edit(")))
 
-ok("H5 active() 对 ABI 不可用的 flavor 退回 BASE",
-   re.search(r"fun active\(ctx: Context\)[\s\S]{0,1400}availableOnThisAbi\(f\)", CAT_C) is not None,
-   "不退回的话 arm64 上残留 gui 会让整个 App 以为当前是 GUI 形态")
+ok("H5 仅剩 Ubuntu，不存在 ABI 不可用形态",
+   'GUI' not in CAT_C and 'availableOnThisAbi' in CAT_C)
 
 ok("H6 API 与 UI 都走 setActiveExact（无遗留两次调用）",
    "setActiveExact" in CAP_C
    and re.search(r"setActive\(ctx, target\.family\)", CAP_C) is None)
 
 # P1-3：缺映射 fail-fast
-ok("H7 apkRepositories 缺映射时 error() 而不是静默回落",
-   re.search(r"APK_MIRROR_VERSION\[option\.family\][\s\S]{0,300}error\(", ENV_C) is not None,
-   "静默回落 v3.22 正是 8e91833f 那个严重 bug 的形态")
+ok("H7 Alpine 镜像映射与 apkRepositories 已移除",
+   'apkRepositories' not in ENV_C and 'APK_MIRROR_VERSION' not in ENV_C)
 
-ok("H8 UBUNTU 不再登记在 APK_MIRROR_VERSION（避免误调拿到错仓库）",
-   re.search(r'Family\.UBUNTU to "v3\.', ENV_C) is None,
-   "登记成 v3.22 会让误调得到看似正常的 Alpine 仓库地址")
+ok("H8 无 APK 镜像版本映射",
+   'APK_MIRROR_VERSION' not in ENV_C)
 
 print("=== G. 版本一致性（3.23 不能用 3.22 的索引）===")
 
-ok("G1 apk 仓库按发行版版本分流，不是写死一份",
-   re.search(r"fun apkRepositories\(option:", ENV_C) is not None
-   and "APK_MIRROR_VERSION" in ENV_C,
-   "写死 v3.22 会让 3.23 的 rootfs 拿 3.22 索引装包，等于把包系统降级")
+ok("G1 只剩 APT 软件源配置",
+   'fun aptSources' in CAT_C and 'apkRepositories' not in ENV_C)
 
-ok("G2 3.22 与 3.23 映射到不同的仓库版本",
-   re.search(r'Family\.ALPINE to "v3\.22"', ENV_C) is not None
-   and re.search(r'Family\.ALPINE_EDGE to "v3\.23"', ENV_C) is not None)
+ok("G2 已无 Alpine 版本映射", 'ALPINE_EDGE' not in ENV_C and 'ALPINE' not in CAT_C)
 
-ok("G3 常量与发行版版本号对得上（不是 ALPINE_EDGE 却给 v3.22）",
-   (lambda m: m is not None and m.group(1) != m.group(2) if m else False)(
-       re.search(r'ALPINE to "(v3\.\d+)"[\s\S]{0,160}ALPINE_EDGE to "(v3\.\d+)"', ENV_C)),
-   "两者相同说明复制粘贴没改")
+ok("G3 版本号只有一个 Ubuntu 常量",
+   'ubuntu-24.04.5-base' in ENV_C and 'alpine-3.22.0-bootstrap' not in ENV_C)
 
-ok("G4 已装包数按包管理器分流（Ubuntu 不能恒 0）",
-   re.search(r'PackageManager\.APK ->[\s\S]{0,300}lib/apk/db/installed', CAP_C) is not None
-   and re.search(r'PackageManager\.APT ->[\s\S]{0,300}var/lib/dpkg/status', CAP_C) is not None,
-   "只读 apk 数据库会让 Ubuntu 报 packages_installed: 0，AI 误判空容器")
+ok("G4 已装包数只读 dpkg 状态",
+   'var/lib/dpkg/status' in CAP_C and 'lib/apk/db/installed' not in CAP_C)
 
 print("=== F. exec 的安全边界 ===")
 
@@ -437,9 +418,9 @@ ok("F3 stdout / stderr 分开返回，不合并",
 #   否则 deploy 自己 403 → AI 被永久锁在门外）；
 #   switch / exec 用 can()（这两个真的要求容器可用）。
 # 断言必须两档都数：只数 can() 会把三个只读/部署端点判成"没有门"。
-ok("F4 每个端点都先过 cap 检查（3 处 enabled + 2 处 can）",
-   CAP_C.count("CapabilityGate.can(ctx, CapabilityGate.LINUX)") == 2
-   and CAP_C.count("CapabilityGate.enabled(ctx, CapabilityGate.LINUX)") == 3,
+ok("F4 每个端点都先过 cap 检查（4 处 enabled + 3 处 can）",
+   CAP_C.count("CapabilityGate.can(ctx, CapabilityGate.LINUX)") == 3
+   and CAP_C.count("CapabilityGate.enabled(ctx, CapabilityGate.LINUX)") == 4,
    "少一处就是一处未授权入口；而 deploy 用 can() 则是自锁")
 ok("F4b deploy 不要求 rootfs 已部署（否则没装的人无法让 AI 帮它装）",
    re.search(r"fun deploy\([\s\S]{0,600}?CapabilityGate\.enabled\(", CAP_C) is not None,

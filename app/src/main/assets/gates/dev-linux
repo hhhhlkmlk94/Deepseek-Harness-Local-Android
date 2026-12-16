@@ -13,14 +13,17 @@ fi
 #   dev-linux deploy [force]          部署当前容器（force=1 会删掉整个 rootfs 重装）
 #   dev-linux run <命令...>           在容器里执行一条命令
 #   dev-linux run --timeout=60000 <命令...>
+#   dev-linux qemu-amd64              可选 x86_64/QEMU 支持状态
+#   dev-linux qemu-amd64 install      安装 qemu-user + amd64 sysroot（不注册 binfmt）
+#   dev-linux qemu-amd64 install force 强制重装 sysroot
 #   dev-linux help                    本段说明
 #
 # 例：
 #   dev-linux
 #   dev-linux list
-#   dev-linux use alpine gui
+#   dev-linux use ubuntu
 #   dev-linux run uname -m
-#   dev-linux run 'apk add --no-progress curl && curl --version | head -1'
+#   dev-linux run 'apt-get -o APT::Sandbox::User= update'
 #
 # ⚠️ 整组受 cap.linux 门控，默认关闭。关闭时返回 403 并提示去哪开。
 #    exec 等价于容器内 shell —— 所以这个开关和「读电量」不是一个量级。
@@ -31,7 +34,7 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 . "$DIR/_dsh_http.sh"
 
 _usage() {
-  sed -n '6,26p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '6,30p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # 把任意参数序列拼成一条命令（保留用户写的引号语义由 shell 决定，这里只做空格拼接）
@@ -55,7 +58,7 @@ case "${1:-}" in
   use|switch)
     if [ -z "${2:-}" ]; then
       echo 'usage: dev-linux use <family> [flavor]' >&2
-      echo '       families: alpine | alpine323 | ubuntu   (see `dev-linux list`)' >&2
+      echo '       family: ubuntu   (see `dev-linux list`)' >&2
       exit 2
     fi
     fam="$2"; fl="${3:-base}"
@@ -91,6 +94,18 @@ case "${1:-}" in
     cmd=$(_join "$@")
     esc=$(_dsh_json_escape "$cmd")
     dsh_http POST /dev/linux/exec "{\"cmd\":\"$esc\",\"timeout_ms\":$tmo}"
+    ;;
+
+  qemu-amd64|qemu|qemu-x86_64)
+    if [ "${2:-}" = "install" ] || [ "${2:-}" = "1" ] || [ "${2:-}" = "force" ]; then
+      if [ "${2:-}" = "force" ] || [ "${3:-}" = "force" ]; then
+        dsh_http POST /dev/linux/qemu-amd64/install '{"force":true}'
+      else
+        dsh_http POST /dev/linux/qemu-amd64/install '{"force":false}'
+      fi
+    else
+      dsh_http GET /dev/linux/qemu-amd64
+    fi
     ;;
 
   -h|--help|help)

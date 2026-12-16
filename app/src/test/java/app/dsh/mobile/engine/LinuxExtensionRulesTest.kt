@@ -1,19 +1,40 @@
 package app.dsh.mobile.engine
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class LinuxExtensionRulesTest {
     private val ubuntu = LinuxRootfsCatalog.Family.UBUNTU
-    private val alpine = LinuxRootfsCatalog.Family.ALPINE
+
+    private fun rv(
+        id: String,
+        label: String,
+        packages: List<String>,
+        unavailable: String? = null,
+        install: List<String> = emptyList(),
+        verify: List<String> = emptyList(),
+    ) = LinuxExtensionBridge.RecipeVersion(id, label, packages, install, verify, unavailable)
+
+    private fun rc(
+        id: String,
+        packages: List<String>,
+        versions: List<LinuxExtensionBridge.RecipeVersion> = emptyList(),
+        partial: List<String> = emptyList(),
+        unavailable: String? = null,
+        install: List<String> = emptyList(),
+        verify: List<String> = emptyList(),
+        bins: List<String> = emptyList(),
+    ) = LinuxExtensionBridge.Recipe(id, packages, versions, install, verify, bins, partial, unavailable)
 
     private fun ext(
         id: String,
-        packages: List<String>,
+        packages: List<String> = emptyList(),
         versions: List<ExtensionManager.ExtVersion> = emptyList(),
         bins: List<String> = emptyList(),
     ) = ExtensionManager.Extension(
@@ -26,22 +47,70 @@ class LinuxExtensionRulesTest {
         versions = versions,
     )
 
+    @Before
+    fun loadFixture() {
+        LinuxExtensionBridge.installTestRecipes(
+            mapOf(
+                "openjdk-17" to rc(
+                    "openjdk-17", listOf("openjdk-17-jdk"),
+                    versions = listOf(
+                        rv("openjdk8", "OpenJDK 8", listOf("openjdk-8-jdk"),
+                            install = listOf("apt-get -d install openjdk-8-jdk"),
+                            verify = listOf("dpkg-query openjdk-8-jdk")),
+                        rv("openjdk11", "OpenJDK 11", listOf("openjdk-11-jdk")),
+                        rv("openjdk17", "OpenJDK 17", listOf("openjdk-17-jdk")),
+                        rv("openjdk21", "OpenJDK 21", listOf("openjdk-21-jdk")),
+                    ),
+                    install = listOf("apt-get -d install openjdk-17-jdk"),
+                    verify = listOf("dpkg-query openjdk-17-jdk"),
+                ),
+                "php" to rc(
+                    "php", listOf("php"),
+                    versions = listOf(
+                        rv("php82", "PHP 8.2", emptyList(), "PHP 8.2 is not packaged by Ubuntu 24.04"),
+                        rv("php83", "PHP 8.3", listOf("php8.3"),
+                            install = listOf("apt-get -d install php8.3"),
+                            verify = listOf("dpkg-query php8.3")),
+                        rv("php84", "PHP 8.4", emptyList(), "PHP 8.4 is not packaged by Ubuntu 24.04"),
+                    ),
+                    install = listOf("apt-get -d install php"),
+                    verify = listOf("dpkg-query php"),
+                ),
+                "clang" to rc(
+                    "clang", listOf("clang", "make", "libc6-dev"),
+                    versions = listOf(
+                        rv("clang18", "Clang 18", listOf("clang-18", "lld-18"),
+                            install = listOf("apt-get -d install clang-18 lld-18"),
+                            verify = listOf("dpkg-query clang-18 lld-18")),
+                    ),
+                    install = listOf("apt-get -d install clang make libc6-dev"),
+                    verify = listOf("dpkg-query clang make libc6-dev"),
+                ),
+                "android-buildtools" to rc(
+                    "android-buildtools", listOf("aapt", "apksigner", "gradle"),
+                    partial = listOf("aapt2", "d8"),
+                    install = listOf("apt-get -d install aapt apksigner gradle"),
+                    verify = listOf("dpkg-query aapt apksigner gradle"),
+                    bins = listOf("aapt", "apksigner", "gradle"),
+                ),
+                "zig" to rc("zig", emptyList(), unavailable = "not packaged in Ubuntu 24.04"),
+            )
+        )
+    }
+    @After fun clearFixture() = LinuxExtensionBridge.clearTestRecipes()
+
     @Test
-    fun ubuntuVersionNamesMapToNoblePackages() {
-        assertEquals(listOf("openjdk-8-jdk"), LinuxExtensionBridge.packagesOf(listOf("openjdk8"), ubuntu))
-        assertEquals(listOf("openjdk-11-jdk"), LinuxExtensionBridge.packagesOf(listOf("openjdk11"), ubuntu))
-        assertEquals(listOf("openjdk-17-jdk"), LinuxExtensionBridge.packagesOf(listOf("openjdk17"), ubuntu))
-        assertEquals(listOf("openjdk-21-jdk"), LinuxExtensionBridge.packagesOf(listOf("openjdk21"), ubuntu))
-        assertEquals(listOf("clang-15"), LinuxExtensionBridge.packagesOf(listOf("clang15"), ubuntu))
-        assertEquals(listOf("clang-18"), LinuxExtensionBridge.packagesOf(listOf("clang18"), ubuntu))
-        assertEquals(listOf("php8.3"), LinuxExtensionBridge.packagesOf(listOf("php83"), ubuntu))
+    fun versionPackagesComeFromUbuntuRecipe() {
+        val jdk = ext("openjdk-17", listOf("openjdk-17"))
+        assertEquals(listOf("openjdk-17-jdk"), LinuxExtensionBridge.packagesOf(jdk, null, ubuntu))
+        assertEquals(listOf("openjdk-8-jdk"), LinuxExtensionBridge.packagesOf(jdk, "openjdk8", ubuntu))
+        assertEquals(listOf("openjdk-21-jdk"), LinuxExtensionBridge.packagesOf(jdk, "openjdk21", ubuntu))
+        assertEquals(listOf("apt-get -d install openjdk-8-jdk"), LinuxExtensionBridge.installCommands(jdk, "openjdk8"))
+        assertEquals(listOf("dpkg-query openjdk-8-jdk"), LinuxExtensionBridge.verifyCommands(jdk, "openjdk8"))
     }
 
     @Test
-    fun alpineKeepsVersionedPackagesAndUbuntuMarksMissingVersions() {
-        assertEquals(listOf("clang20", "php84"), LinuxExtensionBridge.packagesOf(listOf("clang20", "php84"), alpine))
-        assertEquals(listOf("openjdk17"), LinuxExtensionBridge.packagesOf(listOf("openjdk17"), alpine))
-
+    fun unavailableVersionAndPartialEntryAreReported() {
         val php = ext(
             "php", listOf("php"),
             versions = listOf(
@@ -53,17 +122,17 @@ class LinuxExtensionRulesTest {
         assertNotNull(LinuxExtensionBridge.unavailableReason(php, ubuntu, "php82"))
         assertNull(LinuxExtensionBridge.unavailableReason(php, ubuntu, "php83"))
         assertNotNull(LinuxExtensionBridge.unavailableReason(php, ubuntu, "php84"))
-        assertNull(LinuxExtensionBridge.unavailableReason(php, alpine, "php84"))
-        assertEquals("php82", LinuxExtensionBridge.partialNote(
-            ext("x", listOf("curl"), versions = listOf(ExtensionManager.ExtVersion("v", "v", listOf("php82", "curl")))),
-            ubuntu, "v",
-        ))
+
+        val build = ext("android-buildtools", listOf("aapt", "aapt2", "apksigner", "gradle", "d8"))
+        assertEquals("aapt2, d8", LinuxExtensionBridge.partialNote(build, ubuntu))
+        assertNotNull(LinuxExtensionBridge.unavailableReason(ext("zig"), ubuntu))
+        assertNull(LinuxExtensionBridge.unavailableReason(build, ubuntu))
     }
 
     @Test
     fun healthUsesPartialVersionAndMissingBins() {
         val clang = ext(
-            "clang", listOf("clang", "make"), bins = listOf("clang"),
+            "clang", listOf("clang", "make", "libc6-dev"), bins = listOf("clang"),
             versions = listOf(ExtensionManager.ExtVersion("clang18", "Clang 18", listOf("clang-18", "lld-18"))),
         )
         val partial = LinuxExtensionBridge.health(
@@ -75,7 +144,6 @@ class LinuxExtensionRulesTest {
         assertEquals(listOf("lld-18"), partial.missingPackages)
         assertFalse(partial.ok)
 
-        // Complete by package DB but the declared executable is missing.
         val brokenBin = LinuxExtensionBridge.health(
             listOf(clang), ubuntu,
             installed = mapOf("clang-18" to "1", "lld-18" to "1"),

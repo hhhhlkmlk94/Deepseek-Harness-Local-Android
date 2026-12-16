@@ -1,6 +1,12 @@
 package app.dsh.mobile.engine
 
 import java.io.File
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * rootfs 里「包装了但文件不可用」的两类损坏，以及它们的判据。
@@ -264,6 +270,76 @@ internal object RootfsModes {
                 }.getOrDefault(false)
                 if (ok) fixed += 1
             }
+        }
+        return fixed
+    }
+
+    /**
+     * 全根目录版的绝对软链规范化，解决 apt/dpkg 装包后递归目录里的断链。
+     *
+     * [repairAbsoluteLinks] 只扫 BIN_DIRS，覆盖 `/usr/bin/java -> /etc/alternatives/java`
+     * 这类顶层入口；但 JDK、alternatives、cacerts 的真实目标常在 `/usr/lib/jvm`、
+     * `/etc/alternatives` 等嵌套目录，apt 安装后依然留下绝对链接。本函数不跟随软链
+     * 遍历整棵 rootfs，跳过 `/proc`、`/sys`、`/dev` 和 Android 宿主共享/挂载目录，
+     * 把其余绝对目标改成从链接父目录出发的相对路径。它不要求目标此刻可解析：目标
+     * 本身也可能是另一条还在队列里的绝对链接（alternatives 链），只要字符串落点
+     * 在 rootfs 内，变换后语义就与 guest chroot 一致。
+     *
+     * 单条失败和扫描失败都不影响装包主结果；返回实际改写数量，便于探针/日志核对。
+     */
+    fun repairAbsoluteLinksDeep(rootfs: File, limit: Int = 4096): Int {
+        if (!rootfs.isDirectory) return 0
+        val rootPath = rootfs.toPath().toAbsolutePath().normalize()
+        var fixed = 0
+        val hostPrefixes = setOf(
+            "proc", "sys", "dev", "data", "storage", "sdcard",
+            "system", "system_ext", "vendor", "product", "odm", "apex",
+        )
+        try {
+            Files.walkFileTree(rootPath, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(
+                    dir: Path,
+                    attrs: BasicFileAttributes,
+                ): FileVisitResult {
+                    if (dir != rootPath) {
+                        val top = dir.fileName?.toString()
+                        if (top == "proc" || top == "sys" || top == "dev") {
+                            return FileVisitResult.SKIP_SUBTREE
+                        }
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(
+                    file: Path,
+                    attrs: BasicFileAttributes,
+                ): FileVisitResult {
+                    if (fixed >= limit) return FileVisitResult.TERMINATE
+                    if (!Files.isSymbolicLink(file)) return FileVisitResult.CONTINUE
+                    val raw = runCatching { Files.readSymbolicLink(file) }.getOrNull()
+                        ?: return FileVisitResult.CONTINUE
+                    if (!raw.isAbsolute) return FileVisitResult.CONTINUE
+                    val guest = raw.toString().replace('\\', '/').trimStart('/')
+                    if (guest.isEmpty()) return FileVisitResult.CONTINUE
+                    if (guest.substringBefore('/') in hostPrefixes) return FileVisitResult.CONTINUE
+                    val target = rootPath.resolve(guest).normalize()
+                    if (!target.startsWith(rootPath)) return FileVisitResult.CONTINUE
+                    val parent = file.parent ?: return FileVisitResult.CONTINUE
+                    val rel = runCatching {
+                        parent.relativize(target).toString().replace(File.separatorChar, '/')
+                    }.getOrNull()
+                    if (rel.isNullOrEmpty()) return FileVisitResult.CONTINUE
+                    val ok = runCatching {
+                        Files.delete(file)
+                        Files.createSymbolicLink(file, Paths.get(rel))
+                        true
+                    }.getOrDefault(false)
+                    if (ok) fixed += 1
+                    return FileVisitResult.CONTINUE
+                }
+            })
+        } catch (_: Throwable) {
+            // 修补是 best-effort；装包结果与 verifyAptInstalled 仍是主判据。
         }
         return fixed
     }

@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Paths
 
 /**
  * 「包装了但文件不可用」的判据测试（2026-11-14 真机）。
@@ -190,6 +191,53 @@ class RootfsModesTest {
     }
 
     // ---------------------------------------------------- 修复动作本身
+
+    @Test
+    fun repairAbsoluteLinksDeepNormalizesNestedAptLinksOnly() {
+        val root = Files.createTempDirectory("rootfs-modes-deep").toFile()
+        try {
+            val realBin = File(root, "usr/lib/jvm/java-17/bin").apply { mkdirs() }
+            val realJava = File(realBin, "java").apply { writeText("#!/bin/sh\n") }
+            val realCacerts = File(root, "usr/lib/jvm/java-17/lib/security/cacerts").apply {
+                parentFile.mkdirs()
+                writeText("cacerts\n")
+            }
+            val alternatives = File(root, "etc/alternatives").apply { mkdirs() }
+            val bin = File(root, "usr/bin").apply { mkdirs() }
+            val linkAlt = File(alternatives, "java")
+            val linkBin = File(bin, "java")
+            val linkCacerts = File(root, "usr/lib/jvm/java-17/lib/security/cacerts-link")
+            Files.createSymbolicLink(linkAlt.toPath(), Paths.get("/usr/lib/jvm/java-17/bin/java"))
+            Files.createSymbolicLink(linkBin.toPath(), Paths.get("/etc/alternatives/java"))
+            Files.createSymbolicLink(linkCacerts.toPath(), Paths.get("/usr/lib/jvm/java-17/lib/security/cacerts"))
+
+            // 指向 Android 宿主挂载区/伪文件系统的链接与相对链接都不能动
+            File(root, "usr/bin").mkdirs()
+            val hostLink = File(bin, "host-link")
+            val devLink = File(root, "dev/fd").apply { parentFile.mkdirs() }
+            val relLink = File(bin, "java-rel")
+            Files.createSymbolicLink(hostLink.toPath(), Paths.get("/data/user/0/example"))
+            Files.createSymbolicLink(devLink.toPath(), Paths.get("/proc/self/fd"))
+            Files.createSymbolicLink(relLink.toPath(), Paths.get("../lib/jvm/java-17/bin/java"))
+
+            val n = RootfsModes.repairAbsoluteLinksDeep(root)
+            assertEquals("三条嵌套/链式绝对链接都应被规范", 3, n)
+            assertFalse(Files.readSymbolicLink(linkAlt.toPath()).isAbsolute)
+            assertFalse(Files.readSymbolicLink(linkBin.toPath()).isAbsolute)
+            assertFalse(Files.readSymbolicLink(linkCacerts.toPath()).isAbsolute)
+            assertTrue("alternatives 链仍应解析到真实 java",
+                linkBin.toPath().toRealPath() == realJava.toPath().toRealPath())
+            assertTrue(linkCacerts.toPath().toRealPath() == realCacerts.toPath().toRealPath())
+            assertTrue("宿主挂载目标保持原样",
+                Files.readSymbolicLink(hostLink.toPath()) == Paths.get("/data/user/0/example"))
+            assertTrue("/dev 下的链接保持原样",
+                Files.readSymbolicLink(devLink.toPath()) == Paths.get("/proc/self/fd"))
+            assertEquals("本来就是相对链接的不该被改写",
+                Paths.get("../lib/jvm/java-17/bin/java"), Files.readSymbolicLink(relLink.toPath()))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test
     fun repairSelectsOnlyQualifyingFiles() {

@@ -2392,21 +2392,33 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     g_hits++;
     if (nr < 512) g_nr_cnt[nr]++;
 
-    // ★vfork 降级：只对带 CLONE_VFORK 的 clone 生效（BPF 已过滤）。
-    //   清掉 CLONE_VM|CLONE_VFORK，把 vfork 变成普通 fork；然后 PC -= 4 让 guest
-    //   重新执行那条 svc 指令（此时 flag 已改，BPF 不再 TRAP，直接放行）。
-    //   为什么不用 C handler 里的 raw clone：vfork 子进程的 child stack 可能非零/共享，
-    //   在 C 栈上发 clone 会炸。
+    // ★vfork / posix_spawn 的 clone：保留原始 flags 与 child_stack，在 handler
+    //   里直接补发一次 raw clone。
+    //   不能只改写 flags 后让 guest 重试（PC-4）：Ubuntu 24.04 glibc 的
+    //   posix_spawn 走 clone(CLONE_VM|CLONE_VFORK, 非零 child_stack)，重试时
+    //   仍会带着 vfork 语义与专用 child 栈；子进程进入 SIGSYS handler 后又用
+    //   父栈，随后返回路径把 SP 收回到父栈，子进程的 execve 就会踩到栈外的
+    //   PROT_NONE 区（make 4.3 / Python close_fds=False 均实测 SIGSEGV）。
+    //   这里原样发 clone(flags, child_stack, ...)：CLONE_VM/VFORK 的父子同步
+    //   语义由内核保证；父进程拿到 pid，子进程拿到 0。子进程若带专用 child
+    //   stack，还必须把 ucontext 的 SP 改成同一值，否则 rt_sigreturn 会恢复
+    //   父进程栈。最终双方都从 handler 返回原 svc 之后的指令，不改 PC。
     if (nr == SYS_clone) {
         unsigned long long flags = r[0];
         if (flags & 0x4000ULL) {                  // CLONE_VFORK
-            r[0] = flags & ~(0x100ULL | 0x4000ULL); // 清 CLONE_VM(0x100) | CLONE_VFORK(0x4000)
-            r[8] = SYS_clone;
+            long pid = raw6(SYS_clone, (long)flags, (long)r[1], 0, 0, 0, 0);
+            if (pid == 0 && r[1] != 0) {
+                // glibc posix_spawn 的 clone 调用带一块专用 child_stack。
+                // raw clone 已核先把子进程 SP 切到该栈；SIGSYS handler 返回前
+                // 还要让 rt_sigreturn 恢复同一 SP，否则会拿回父栈。
 #if defined(DSH_ARCH_AARCH64)
-            u->uc_mcontext.pc -= DSH_SYSCALL_INSN_LEN;   // 回退到 svc 指令重试
+                u->uc_mcontext.sp = (unsigned long long)r[1];
 #else
-            u->uc_mcontext.gregs[REG_RIP] -= DSH_SYSCALL_INSN_LEN;
+                u->uc_mcontext.gregs[REG_RSP] = (unsigned long long)r[1];
 #endif
+            }
+            r[0] = (unsigned long long)pid;
+            r[8] = nr;
             return;
         }
     }
@@ -3552,7 +3564,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         // ★两个路径必须用**各自独立**的缓冲：共用一个 hb 时，第二个 bind_map
         //   会把第一个的结果覆盖掉，于是 rename/link 变成「自己改自己」→ ENOENT。
         //   （实测症状：mv /dsh/.t1 /dsh/.t2 报 can't rename: No such file）
-        char ob[PATH_MAX], nbuf[PATH_MAX], oh[PATH_MAX], nh[PATH_MAX];
+        char ob[PATH_MAX], nbuf[PATH_MAX];
         long ofd = a0, nfd = nf;
         int o_rel = 0, n_rel = 0;
         // ★/proc /dev /sys 必须像 openat 那样**原样透传**（v1.7.17，真机 2026-11-20）。
@@ -3610,25 +3622,28 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
             }
         }
         if (src_fd >= 0) {
+            // 这一支只试 AT_EMPTY_PATH 快路径；失败会落回常规路径，所以不能
+            // 改写 np/nfd（否则回退时会拿已被翻译的路径再翻译一次）。
+            const char *tnp = np;
+            int tnfd = nf;
             if (nf == -100 && np && np[0] == '/') {
                 if (dev_passthrough(np)) { /* 原样交给内核 */ }
-                else if (bind_map(np, nh)) { nfd = -100; np = nh; }
-                else { make_rel(nbuf, np); nfd = g_rootfs_fd; n_rel = 1; }
+                else if (bind_map(np, nbuf)) { tnfd = -100; tnp = nbuf; }
+                else { make_rel(nbuf, np); tnfd = g_rootfs_fd; tnp = nbuf; }
             }
-            const char *tnp = n_rel ? nbuf : np;
-            long lfd_r = raw6(SYS_linkat, src_fd, (long)"", nfd, (long)tnp,
+            long lfd_r = raw6(SYS_linkat, src_fd, (long)"", tnfd, (long)tnp,
                               0x1000 /*AT_EMPTY_PATH*/, 0);
             if (lfd_r == 0) { r[0] = 0; return; }
             /* 失败则落回下面的常规路径，报出真实的第二个错误 */
         }
         if (a0 == -100 && op && op[0] == '/') {
             if (dev_passthrough(op)) { /* 原样交给内核 */ }
-            else if (bind_map(op, oh)) { ofd = -100; op = oh; }
+            else if (bind_map(op, ob)) { ofd = -100; op = ob; }
             else { make_rel(ob, op); ofd = g_rootfs_fd; o_rel = 1; }
         }
         if (nf == -100 && np && np[0] == '/') {
             if (dev_passthrough(np)) { /* 原样交给内核 */ }
-            else if (bind_map(np, nh)) { nfd = -100; np = nh; }
+            else if (bind_map(np, nbuf)) { nfd = -100; np = nbuf; }
             else { make_rel(nbuf, np); nfd = g_rootfs_fd; n_rel = 1; }
         }
         const char *use_op = o_rel ? ob : op;
@@ -3648,7 +3663,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         int nf = (long)(int)(unsigned int)a2;
         // ★两个路径必须用各自独立的缓冲（详见 linkat 处注释）：
         //   共用一个缓冲时第二个 bind_map 会覆盖第一个，rename 退化成 self-rename。
-        char ob[PATH_MAX], nbuf[PATH_MAX], oh[PATH_MAX], nh[PATH_MAX];
+        char ob[PATH_MAX], nbuf[PATH_MAX];
         long ofd = a0, nfd = nf;
         int o_rel = 0, n_rel = 0;
         // ★必须先查 bind 映射，再退回 rootfs 相对路径。
@@ -3668,12 +3683,12 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         //   不是 x86_64 专属缺口。
         if (a0 == -100 && op && op[0] == '/') {
             if (dev_passthrough(op)) { /* 原样交给内核 */ }
-            else if (bind_map(op, oh)) { ofd = -100; op = oh; }
+            else if (bind_map(op, ob)) { ofd = -100; op = ob; }
             else { make_rel(ob, op); ofd = g_rootfs_fd; o_rel = 1; }
         }
         if (nf == -100 && np && np[0] == '/') {
             if (dev_passthrough(np)) { /* 原样交给内核 */ }
-            else if (bind_map(np, nh)) { nfd = -100; np = nh; }
+            else if (bind_map(np, nbuf)) { nfd = -100; np = nbuf; }
             else { make_rel(nbuf, np); nfd = g_rootfs_fd; n_rel = 1; }
         }
         long rrr = raw6(nr, ofd,
@@ -4331,65 +4346,72 @@ long loader_preload(const char *gpath, char **gargv, char **genvp, int full);
 // 返回 0 = 路径存在（普通文件或已解析完链接），-2 = 不存在。
 // 这样 full=0 的存在性检查就不用再单独 openat 一次（省一次 syscall 往返）。
 static long resolve_in_rootfs(const char *in, char *out) {
+    // 只用两块 PATH_MAX 缓冲（cur / tgt）。原先 cur+rel+tgt+base+joined+norm
+    // 共六块，栈帧 24.7KB；Ubuntu 24.04 glibc 的 posix_spawn child 只给 36KB
+    // 专用栈，SIGSYS handler 在这条 execve 路径上叠加后超过 54KB，子进程会在
+    // handler 里落到栈下方的 PROT_NONE 区 -> SIGSEGV（实测 make 4.3 /
+    // posix_spawn 都复现）。省掉中间副本后，这条路径可以在 36KB 栈内完成。
     char cur[PATH_MAX];
+    char tgt[PATH_MAX];
     { const char *p = in; char *d = cur; int lim = PATH_MAX - 1;
       while (*p && lim-- > 0) *d++ = *p++; *d = 0; }
     for (int hop = 0; hop < 12; hop++) {
-        char rel[PATH_MAX];
-        rel[0] = '.'; { const char *p = cur; char *d = rel + 1; int lim = PATH_MAX - 2;
-                        while (*p && lim-- > 0) *d++ = *p++; *d = 0; }
-        char tgt[PATH_MAX];
+        // g_rootfs_fd 相对解析：绝对路径去掉前导 '/'，根路径用 "." 交给
+        // readlinkat 返回 EINVAL（当作普通文件/目录结束），与原先 "./..." 等价。
+        const char *rel = cur[0] == '/' ? (cur[1] ? cur + 1 : ".") : cur;
         long n = raw6(SYS_readlinkat, g_rootfs_fd, (long)rel, (long)tgt, (long)(PATH_MAX - 1), 0, 0);
-        if (n == -2 /*ENOENT*/) { goto copyout_missing; }   // 路径不存在
-        if (n <= 0) break;                 // -EINVAL 等 -> 是普通文件，结束
+        if (n == -2 /*ENOENT*/) goto copyout_missing;
+        if (n <= 0) break;
+        if (n >= PATH_MAX) n = PATH_MAX - 1;
         tgt[n] = 0;
         if (tgt[0] == '/') {
-            // 绝对目标：作为新的 guest 绝对路径继续解析
+            // 绝对目标：作为新的 guest 绝对路径继续解析。
             const char *p = tgt; char *d = cur; int lim = PATH_MAX - 1;
             while (*p && lim-- > 0) *d++ = *p++; *d = 0;
-        } else {
-            // ★相对目标必须按「符号链接所在目录」解析成绝对路径再继续。
-            //   早期版本直接 break，导致 /usr/bin/env -> ../../bin/busybox
-            //   这类相对链接解析失败（实测 npm 走 #!/usr/bin/env node 时报
-            //   REEXEC: preload FAIL，而 v10 正常）。
-            char base[PATH_MAX];
-            const char *p = cur; char *d = base; int lim = PATH_MAX - 1;
-            while (*p && lim-- > 0) *d++ = *p++; *d = 0;
-            int bl = 0; while (base[bl]) bl++;
-            while (bl > 0 && base[bl - 1] != '/') bl--;
-            if (bl > 0) bl--;
-            base[bl] = 0;
-            char joined[PATH_MAX]; int ji = 0;
-            for (int k = 0; k < bl && ji < PATH_MAX - 1; k++) joined[ji++] = base[k];
-            if (ji == 0) joined[ji++] = '/';
-            joined[ji] = 0;
-            const char *q = tgt;
-            if (*q != '/' && ji > 0 && joined[ji - 1] != '/') joined[ji++] = '/';
-            while (*q && ji < PATH_MAX - 2) joined[ji++] = *q++;
-            joined[ji] = 0;
-            // 归一化 . 与 ..
-            char norm[PATH_MAX]; int ni = 0; norm[ni++] = '/';
-            int ci = 0;
-            while (joined[ci]) {
-                while (joined[ci] == '/') ci++;
-                if (!joined[ci]) break;
-                int st = ci;
-                while (joined[ci] && joined[ci] != '/') ci++;
-                int seg = ci - st;
-                if (seg == 1 && joined[st] == '.') continue;
-                if (seg == 2 && joined[st] == '.' && joined[st + 1] == '.') {
-                    while (ni > 1 && norm[ni - 1] != '/') ni--;
-                    if (ni > 1) ni--;
-                    continue;
-                }
-                if (ni > 1 && norm[ni - 1] != '/') norm[ni++] = '/';
-                for (int k = 0; k < seg && ni < PATH_MAX - 1; k++) norm[ni++] = joined[st + k];
-            }
-            if (ni == 0) norm[ni++] = '/';
-            norm[ni] = 0;
-            const char *p2 = norm; char *d2 = cur; int lim2 = PATH_MAX - 1;
-            while (*p2 && lim2-- > 0) *d2++ = *p2++; *d2 = 0;
+            continue;
         }
+        // 相对目标按「链接所在目录」拼接。先把 cur 截成目录部分，再原地追加
+        // "/" + tgt；之后借已经读完的 tgt 作规范化输出，再拷回 cur。两块缓冲
+        // 轮流使用，不需要 base/joined/norm 三份额外副本。
+        int bl = 0; while (cur[bl]) bl++;
+        while (bl > 0 && cur[bl - 1] != '/') bl--;
+        if (bl > 0) bl--;
+        cur[bl] = 0;
+        int ji = bl;
+        if (ji == 0) cur[ji++] = '/';
+        if (tgt[0] != '/' && cur[ji - 1] != '/') {
+            if (ji >= PATH_MAX - 1) goto copyout_ok;
+            cur[ji++] = '/';
+        }
+        int ti = 0;
+        while (tgt[ti] && ji < PATH_MAX - 1) cur[ji++] = tgt[ti++];
+        cur[ji] = 0;
+        // 去掉 . / .. / 重复斜杠，输出到 tgt。
+        int ni = 0; tgt[ni++] = '/';
+        int ci = 0;
+        while (cur[ci]) {
+            while (cur[ci] == '/') ci++;
+            if (!cur[ci]) break;
+            int st = ci;
+            while (cur[ci] && cur[ci] != '/') ci++;
+            int seg = ci - st;
+            if (seg == 1 && cur[st] == '.') continue;
+            if (seg == 2 && cur[st] == '.' && cur[st + 1] == '.') {
+                while (ni > 1 && tgt[ni - 1] != '/') ni--;
+                if (ni > 1) ni--;
+                continue;
+            }
+            if (ni > 1 && tgt[ni - 1] != '/') {
+                if (ni >= PATH_MAX - 1) break;
+                tgt[ni++] = '/';
+            }
+            for (int k = 0; k < seg && ni < PATH_MAX - 1; k++) tgt[ni++] = cur[st + k];
+        }
+        if (ni == 0) tgt[ni++] = '/';
+        tgt[ni] = 0;
+        int k2 = 0;
+        while (tgt[k2] && k2 < PATH_MAX - 1) { cur[k2] = tgt[k2]; k2++; }
+        cur[k2] = 0;
     }
     goto copyout_ok;
 copyout_missing:

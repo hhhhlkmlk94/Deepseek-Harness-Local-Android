@@ -207,8 +207,8 @@ check("B5 SYS_renameat/renameat2 有 /proc /dev /sys 透传守卫",
 # 实测把整条断言变成永不命中（正是本探针要找的那类假绿）。一律 re.escape。
 _g_op = re.escape("if (dev_passthrough(op)) { /* 原样交给内核 */ }")
 _g_np = re.escape("if (dev_passthrough(np)) { /* 原样交给内核 */ }")
-_m_op = re.escape("else if (bind_map(op, oh)) { ofd = -100; op = oh; }")
-_m_np = re.escape("else if (bind_map(np, nh)) { nfd = -100; np = nh; }")
+_m_op = re.escape("else if (bind_map(op, ob)) { ofd = -100; op = ob; }")
+_m_np = re.escape("else if (bind_map(np, nbuf)) { nfd = -100; np = nbuf; }")
 check("B5b 透传守卫在 bind_map 之前（顺序反了就会被翻译抢先）",
       re.search(_g_op + r"\s*" + _m_op, renat_body) is not None
       and re.search(_g_np + r"\s*" + _m_np, renat_body) is not None,

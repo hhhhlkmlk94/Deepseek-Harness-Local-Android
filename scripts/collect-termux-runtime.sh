@@ -34,7 +34,7 @@ OUT_ZIP="$(realpath -m "$OUT_ZIP")"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-TERMUX_REPO="https://packages.termux.dev/apt/termux-main"
+TERMUX_REPO="${TERMUX_REPO:-https://packages.termux.dev/apt/termux-main}"
 ROOT="$WORK/root"
 
 mkdir -p "$ROOT" "$WORK/lists/partial" "$WORK/cache/archives/partial"
@@ -519,6 +519,15 @@ JSEOF
 else
   echo "note: node-addon-require-builtin absent, patch skipped"
 fi
+
+# [dsh-experimental-inspector] 开发者工具会新建 Worker，且显式清空
+#   execArgv；Worker 内又导入 app-boot 的 profile-resolution-bootstrap，
+#   它会调用 node-addon-require-builtin 的 requireBuiltin("internal/modules/esm/loader")。
+#   Android 的纯 JS 兼容层依赖 --expose-internals，因此必须把这个参数带给该 Worker。
+python3 "$SCRIPTS_DIR/patch-inspector-worker.py" "$ROOT" || {
+  echo "错误：inspector worker 补丁失败（上游形态已变？），中止构建" >&2
+  exit 1
+}
 
 # [dsh-sandbox-local] 外科手术：仅摘除两行 glibc-only native import
 #   (node-addon-landlock-run / dsh-sandbox-windows-acl)，其余源码保持上游原样。

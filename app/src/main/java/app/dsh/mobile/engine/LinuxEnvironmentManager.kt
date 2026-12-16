@@ -13,21 +13,15 @@ import java.nio.file.Paths
 import java.util.zip.GZIPInputStream
 
 /**
- * Linux 环境（Workspace）管理器 —— 多发行版 rootfs 的部署、修复与自检。
+ * Linux 环境（Workspace）管理器 —— Ubuntu 24.04 rootfs 的部署、修复与自检。
  *
  * ## 这是什么
  *
- * 把 rootfs 落地到 `filesDir/linux/distros/<id>/`，并用 `dsh-alpine`
- * （seccomp 用户态运行器）在其中执行 Linux 程序 —— **全程免 root**。
+ * 把联网下载的 Ubuntu base 解包到 `filesDir/linux/distros/ubuntu/`，并用
+ * `dsh_alpine`（seccomp 用户态运行器）在其中执行 Linux 程序 —— **全程免 root**。
+ * 现在只保留这一套发行版：glibc 2.39、apt/dpkg、官方 Node tarball。
  *
- * 支持两个发行版（见 [LinuxRootfsCatalog]）：
- * - **Alpine**（musl，随 APK 资产，8.1MB 解压 / 离线可用）
- * - **Ubuntu 24.04**（glibc，联网下载 29.9MB / 解压 96MB）
- *
- * 两者**并存**，各自独立目录、独立标记、独立已装软件。切换只改"当前指向"，
- * 不动任何文件 —— 用户在 Alpine 里装的包不会因为试 Ubuntu 就消失。
- *
- * ## glibc 发行版的两条专属处理（都是实测踩出来的）
+ * ## 两条专属处理（都是实测踩出来的）
  *
  * 1. **装包必须两步**：`apt-get install` 直接跑会在 dpkg 解包后报
  *    `cannot stat '/tmp/apt-dpkg-install-XXXX/00-pkg.deb'`（实测 Ubuntu 24.04）。
@@ -37,46 +31,25 @@ import java.util.zip.GZIPInputStream
  *    导致所有 libc 触发器的 configure 失败。见
  *    [LinuxRootfsCatalog.glibcQuirksScript]。
  *
- * ## 为什么需要这个类（而不是直接 tar 解压）
- *
- * 直接把 tarball 解开是**不能用的**，有三个必须处理的坑，每个都会导致「命令找不到」
- * 或「Permission denied」，而且报错极具误导性（看起来像 rootfs 缺文件）：
- *
- * 1. **绝对符号链接**：官方 minirootfs 的 335 个 applet 链接全部指向 `/bin/busybox`
- *    这类**绝对路径**。我们的 seccomp 方案只重定向「应用发起的路径」；内核解析
- *    symlink 目标是按**宿主真实根**来的 → `/bin/busybox` 在宿主上不存在 → ENOENT，
- *    表现为 `sh: cat: not found`。必须在部署期一次性重写成相对链接
- *    （实测 335 个链接、306 个需重写；TAWC 选的是每次 syscall 都解析的 live 方案，
- *    安装期一次性重写成本低得多）。
- * 2. **执行位依赖 tar 头**：Android 的 `tar` 解包在部分路径下会丢 mode；本项目统一
- *    用自己实现的 [untar] 按 tar 头 offset 100 的 mode 字段重建权限位（与
- *    `ExtensionManager.untar` 同源做法），否则 busybox 本体不可执行。
- * 3. **命令行工具不全**：minirootfs 只带 busybox + apk，没有 node / git / gcc。
- *    这些交给 `apk add` 按需安装（见 [apkRepositories]），不预置进 APK。
- *
  * ## 目录布局
  *
  * ```
  * filesDir/
  *   linux/
- *     runner/dsh_alpine           <- 从 APK 的 libdsh_alpine.so 提取（见 EngineConfig.deployLinuxRunner）
- *     distros/
- *       alpine/                   <- musl 用户态（随包资产解出）
- *         .dsh-deployed           <- 部署完成标记（含版本号，幂等与升级判定）
- *       ubuntu/                   <- glibc 用户态（联网下载后解出）
- *         .dsh-deployed
+ *     runner/dsh_alpine           <- 从 APK 的 libdsh_alpine.so 提取
+ *     distros/ubuntu/             <- glibc 用户态（联网下载后解出）
+ *       .dsh-deployed
  *     state/                      <- 会话状态、日志
  * ```
  *
- * 老版本用 `linux/rootfs/` 单目录，首次访问会被原子重命名迁移到
- * `distros/alpine/`（见 [migrateLegacyLayout]），不复制、不丢数据。
+ * 老版本的单目录 `linux/rootfs/` 是 Alpine；现在只记录并忽略，绝不改名成
+ * ubuntu 冒充可用系统（见 [migrateLegacyLayout]）。
  *
  * ## 幂等与自愈
  *
- * - 首次运行：解包/下载 → 修链接 → 恢复执行位 → 写标记。
+ * - 首次运行：下载 → 解包 → 修链接 → 恢复执行位 → 写标记。
  * - 后续运行：比对标记里的版本号，一致则跳过（不动用户已装的所有软件）。
- * - 检测到关键文件缺失（关键二进制不可执行 / 链接断了）时判 BROKEN，
- *   由用户点「修复」强制重装。
+ * - 检测到关键文件缺失时判 BROKEN，由用户点「修复」强制重装。
  */
 class LinuxEnvironmentManager(private val ctx: Context) {
 
@@ -114,18 +87,10 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      */
     @Synchronized
     fun migrateLegacyLayout() {
+        // 老布局 linux/rootfs 是 Alpine；现在只支持 Ubuntu，不能把它改名成
+        // ubuntu 冒充可用系统。旧目录原样保留，用户可自行删除。
         val legacy = File(linuxRoot(), "rootfs")
-        val target = LinuxRootfsCatalog.rootfsDir(ctx, LinuxRootfsCatalog.byFamily(LinuxRootfsCatalog.Family.ALPINE))
-        if (!legacy.isDirectory || target.exists()) return
-        target.parentFile?.mkdirs()
-        val ok = runCatching { legacy.renameTo(target) }.getOrDefault(false)
-        if (ok) {
-            Log.i(TAG, "migrated legacy rootfs -> ${target.absolutePath}")
-        } else {
-            // 跨文件系统重命名会失败（同一 filesDir 下理论上不会）。绝不静默：
-            // 迁移失败时保留 legacy 目录，让老用户仍能跑，只是没有多发行版。
-            Log.w(TAG, "legacy rootfs migration failed (keeping ${legacy.absolutePath})")
-        }
+        if (legacy.isDirectory) Log.i(TAG, "legacy Alpine rootfs ignored: ${legacy.absolutePath}")
     }
 
     /** 该发行版是否已落地（只看标记文件，O(1)） */
@@ -235,23 +200,15 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             return Status(State.BROKEN, ver, detail = "dynamic loader missing: ${option.interpPath}")
         }
 
-        // ② 包管理器（Alpine 走 sbin/apk；Ubuntu 走 usr/bin/apt-get）
-        val pm = when (option.pkgManager) {
-            LinuxRootfsCatalog.PackageManager.APK -> File(root, "sbin/apk")
-            LinuxRootfsCatalog.PackageManager.APT -> File(root, "usr/bin/apt-get")
-        }
+        // ② 包管理器：Ubuntu 走 usr/bin/apt-get
+        val pm = File(root, "usr/bin/apt-get")
         if (!pm.isFile || !pm.canExecute()) {
             return Status(State.BROKEN, ver, detail = "${pm.name} missing or not executable")
         }
 
         // ③ 链接样本：验证链接修复真的生效（同时也是断链检测）
-        val sample = when (option.family) {
-            // 3.23 与 3.22 同为 Alpine 布局，健康判据同一个文件
-            LinuxRootfsCatalog.Family.ALPINE,
-            LinuxRootfsCatalog.Family.ALPINE_EDGE -> File(root, "usr/bin/env")
-            // Ubuntu 的 /bin/sh -> dash 是必然存在的绝对->相对重写样本
-            LinuxRootfsCatalog.Family.UBUNTU -> File(root, "bin/sh")
-        }
+        // Ubuntu 的 /bin/sh -> dash 是必然存在的绝对->相对重写样本
+        val sample = File(root, "bin/sh")
         if (!sample.exists()) {
             return Status(State.BROKEN, ver, detail = "${sample.name} missing or dangling (links not repaired)")
         }
@@ -329,17 +286,11 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         root.mkdirs()
 
         val pending = mutableListOf<LinkJob>()
-        val entries = when (val src = option.source) {
-            is LinuxRootfsCatalog.RootfsSource.Bundled ->
-                openAssetRootfs(src.assetPath).use { ins -> untar(ins, root, pending) }
-
-            is LinuxRootfsCatalog.RootfsSource.Remote -> {
-                // 下载到 cacheDir（不是 rootfs 内）：解包前它不属于用户环境，
-                // 放在外面也让「修复」时的 purge 不会误删正在用的 tar。
-                val cached = downloadRootfs(option, src)
-                openArchive(cached, src.format).use { ins -> untar(ins, root, pending) }
-            }
-        }
+        val src = option.source as LinuxRootfsCatalog.RootfsSource.Remote
+        // 下载到 cacheDir（不是 rootfs 内）：解包前它不属于用户环境，
+        // 放在外面也让「修复」时的 purge 不会误删正在用的 tar。
+        val cached = downloadRootfs(option, src)
+        val entries = openArchive(cached, src.format).use { ins -> untar(ins, root, pending) }
         materialiseLinks(root, pending)
         restoreExecBits(root)
 
@@ -913,13 +864,8 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      * Alpine 沿用老的常量（老用户标记里就是这个值，改了会让所有人都重装一次）；
      * glibc 发行版用 `家族-镜像标识`。
      */
-    private fun versionTag(option: LinuxRootfsCatalog.Option): String = when (option.family) {
-        // 3.22 沿用老常量（老用户标记里就是这个值，改了会让所有人重装一次）；
-        // 3.23 是新家族，用可读的版本串
-        LinuxRootfsCatalog.Family.ALPINE -> ASSET_VERSION
-        LinuxRootfsCatalog.Family.ALPINE_EDGE -> "alpine-3.23.8"
-        LinuxRootfsCatalog.Family.UBUNTU -> "ubuntu-24.04.5-base"
-    }
+    private fun versionTag(option: LinuxRootfsCatalog.Option): String =
+        "ubuntu-24.04.5-base"
 
     /**
      * 下载 glibc rootfs 到 cacheDir。已存在且哈希正确时直接复用。
@@ -931,9 +877,14 @@ class LinuxEnvironmentManager(private val ctx: Context) {
     private fun downloadRootfs(
         option: LinuxRootfsCatalog.Option,
         src: LinuxRootfsCatalog.RootfsSource.Remote,
+    ): File = downloadRootfsArchive("${option.family.id}-rootfs", src)
+
+    private fun downloadRootfsArchive(
+        stem: String,
+        src: LinuxRootfsCatalog.RootfsSource.Remote,
     ): File {
         val cacheDir = File(ctx.cacheDir, "linux-rootfs").apply { mkdirs() }
-        val dest = File(cacheDir, "${option.family.id}-rootfs." + when (src.format) {
+        val dest = File(cacheDir, "$stem." + when (src.format) {
             LinuxRootfsCatalog.ArchiveFormat.TAR_GZ -> "tar.gz"
             LinuxRootfsCatalog.ArchiveFormat.TAR_XZ -> "tar.xz"
         })
@@ -1069,27 +1020,19 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             }
         }
 
-        when (option.pkgManager) {
-            LinuxRootfsCatalog.PackageManager.APK ->
-                // 按发行版版本取仓库（3.23 不能写 3.22 的索引，见 apkRepositories）
-                writeIfChanged("etc/apk/repositories", apkRepositories(option))
-
-            LinuxRootfsCatalog.PackageManager.APT -> {
-                // noble 只读 deb822 的 sources.list.d/ubuntu.sources；
-                // 写 etc/apt/sources.list 是死码（实测 apt 仍走官方源）。
-                writeIfChanged(
-                    LinuxRootfsCatalog.APT_SOURCES_REL,
-                    LinuxRootfsCatalog.aptSources(option),
-                )
-                // 旧布局留下的一行式源要清掉，否则两个源同时生效会重复拉索引
-                val legacy = File(root, "etc/apt/sources.list")
-                if (legacy.isFile && legacy.readText().contains("mirrors.")) {
-                    legacy.delete()
-                    Log.i(TAG, "removed legacy etc/apt/sources.list (${option.family.id})")
-                }
-                writeIfChanged("etc/apt/apt.conf.d/99dsh", LinuxRootfsCatalog.APT_CONF)
-            }
+        // noble 只读 deb822 的 sources.list.d/ubuntu.sources；
+        // 写 etc/apt/sources.list 是死码（实测 apt 仍走官方源）。
+        writeIfChanged(
+            LinuxRootfsCatalog.APT_SOURCES_REL,
+            LinuxRootfsCatalog.aptSources(option),
+        )
+        // 旧布局留下的一行式源要清掉，否则两个源同时生效会重复拉索引
+        val legacy = File(root, "etc/apt/sources.list")
+        if (legacy.isFile && legacy.readText().contains("mirrors.")) {
+            legacy.delete()
+            Log.i(TAG, "removed legacy etc/apt/sources.list (${option.family.id})")
         }
+        writeIfChanged("etc/apt/apt.conf.d/99dsh", LinuxRootfsCatalog.APT_CONF)
 
         if (option.needsGlibcQuirks) {
             // apt/gpgv 的签名校验子进程会以 `_apt` 用户往 /tmp 写临时文件。
@@ -1177,6 +1120,123 @@ class LinuxEnvironmentManager(private val ctx: Context) {
     private fun nodeTarballFile(tb: LinuxRootfsCatalog.NodeTarball): File =
         File(File(ctx.cacheDir, "linux-node").apply { mkdirs() }, "node-${tb.version}-linux-arm64.tar.xz")
 
+    /** 可选 x86_64/QEMU 支持的结果。 */
+    data class QemuAmd64Result(val ok: Boolean, val raw: String, val detail: String = "")
+
+    /** 是否已装好 qemu-user + 最小 amd64 sysroot + 显式包装脚本。 */
+    fun qemuAmd64Ready(option: LinuxRootfsCatalog.Option = activeOption()): Boolean {
+        if (!isDeployed(option)) return false
+        val root = rootfsDir(option)
+        return File(root, "usr/bin/qemu-x86_64").isFile &&
+            File(root, "usr/local/bin/amd64").isFile &&
+            File(root, "opt/dsh-amd64/.dsh-qemu-ready").isFile
+    }
+
+    /**
+     * 可选安装：arm64 Ubuntu 容器内运行 x86_64 ELF 的 QEMU 支持。
+     *
+     * 不注册 binfmt_misc（无 root），只提供显式包装：
+     * - `amd64 <x86_64-binary> args...`
+     * - `amd64-uname args...`
+     * 说明：QEMU 用户态对“同一 guest 架构内再 exec 另一个 x86_64 程序”需要
+     * binfmt_misc；这里没有注册，所以只适合单进程或静态 x86_64 工具。
+     * 不参与默认部署，用户显式调用才会下载 qemu-user 与 amd64 base（约 30MB）。
+     */
+    fun ensureQemuAmd64(
+        force: Boolean = false,
+        onLine: ((String) -> Unit)? = null,
+    ): QemuAmd64Result {
+        val abi = Build.SUPPORTED_ABIS.firstOrNull()
+        if (abi != "arm64-v8a" && abi != "aarch64") {
+            return QemuAmd64Result(false, "", "optional x86_64/QEMU support is only for arm64 hosts")
+        }
+        val option = activeOption()
+        val root = rootfsDir(option)
+        if (!isDeployed(option)) {
+            return QemuAmd64Result(false, "", "Ubuntu rootfs is not deployed")
+        }
+        if (!force && qemuAmd64Ready(option)) {
+            return QemuAmd64Result(true, "already installed", "already installed")
+        }
+        val sb = StringBuilder()
+        try {
+            val apt = installPackagesApt(
+                option,
+                listOf("qemu-user"),
+                timeoutMs = 900_000L,
+                onLine = onLine,
+            )
+            sb.append("$ apt-get install qemu-user\n").append(apt.raw).append('\n')
+            if (!apt.ok) return QemuAmd64Result(false, sb.toString(), "qemu-user install failed")
+
+            val target = File(root, LinuxRootfsCatalog.QEMU_AMD64_SYSROOT.trimStart('/'))
+            val marker = File(target, ".dsh-qemu-ready")
+            if (force || !marker.isFile) {
+                val staging = File(root, "opt/.dsh-amd64-staging")
+                staging.deleteRecursively()
+                if (!staging.mkdirs()) {
+                    return QemuAmd64Result(false, sb.toString(), "cannot create amd64 staging dir")
+                }
+                val archive = downloadRootfsArchive(
+                    "ubuntu-amd64-rootfs",
+                    LinuxRootfsCatalog.amd64BaseSource(),
+                )
+                val pending = mutableListOf<LinkJob>()
+                val entries = openArchive(archive, LinuxRootfsCatalog.ArchiveFormat.TAR_GZ).use { ins ->
+                    untar(ins, staging, pending)
+                }
+                materialiseLinks(staging, pending)
+                restoreExecBits(staging)
+                runCatching { RootfsModes.repairAbsoluteLinksDeep(staging) }
+                if (target.exists() && !target.deleteRecursively()) {
+                    return QemuAmd64Result(false, sb.toString(), "cannot replace old amd64 sysroot")
+                }
+                if (!staging.renameTo(target)) {
+                    staging.copyRecursively(target, overwrite = true)
+                    staging.deleteRecursively()
+                }
+                marker.writeText("ubuntu-24.04.5-base-amd64\n${System.currentTimeMillis()}\n")
+                sb.append("amd64 sysroot entries=").append(entries)
+                    .append(" links=").append(pending.size).append('\n')
+            } else {
+                sb.append("amd64 sysroot already present\n")
+            }
+
+            val binDir = File(root, "usr/local/bin").apply { mkdirs() }
+            val wrapper = File(binDir, "amd64")
+            wrapper.writeText(
+                "#!/bin/sh\n" +
+                    "exec /usr/bin/qemu-x86_64 -L " + LinuxRootfsCatalog.QEMU_AMD64_SYSROOT + " \"\$@\"\n"
+            )
+            wrapper.setExecutable(true, false)
+            val unameWrapper = File(binDir, "amd64-uname")
+            unameWrapper.writeText(
+                "#!/bin/sh\n" +
+                    "exec /usr/bin/qemu-x86_64 -L " + LinuxRootfsCatalog.QEMU_AMD64_SYSROOT +
+                    " /opt/dsh-amd64/usr/bin/uname \"\$@\"\n"
+            )
+            unameWrapper.setExecutable(true, false)
+
+            val check = LinuxContainerRunner.get(ctx).run(
+                "/usr/local/bin/amd64",
+                listOf("/opt/dsh-amd64/bin/uname", "-m"),
+                60_000L,
+                skipReady = true,
+                option = option,
+            )
+            sb.append("$ amd64 /opt/dsh-amd64/bin/uname -m\n").append(check.combined())
+            if (!check.ok || check.stdout.trim() != "x86_64") {
+                return QemuAmd64Result(false, sb.toString(), "QEMU amd64 verification failed")
+            }
+            Log.i(TAG, "optional QEMU amd64 support installed")
+            return QemuAmd64Result(true, sb.toString(), "installed")
+        } catch (t: Throwable) {
+            Log.w(TAG, "QEMU amd64 install failed: ${t.javaClass.simpleName}: ${t.message}")
+            sb.append(t.javaClass.simpleName).append(": ").append(t.message).append('\n')
+            return QemuAmd64Result(false, sb.toString(), t.message ?: "QEMU amd64 install failed")
+        }
+    }
+
     /**
      * 把官方预编译 node 装进 glibc 发行版的 rootfs（`/opt/node`）。
      *
@@ -1262,12 +1322,9 @@ class LinuxEnvironmentManager(private val ctx: Context) {
          */
         // 同上：解包/首装前先把掉分类的符号链接修好，否则 apt 系的 dpkg 一定死在
         // 「dereference existing symlink: Permission denied」。
-        if (option.pkgManager == LinuxRootfsCatalog.PackageManager.APT) {
-            runCatching { SelinuxContext.healLinksIfDrifted(ctx, root) }
-                .onFailure { Log.w(TAG, "bootstrap symlink heal failed: " + it.message) }
-        }
-        val mark = File(root, BOOTSTRAP_MARKER + if (option.flavor == LinuxRootfsCatalog.Flavor.BASE)
-            "" else "." + option.flavor.id)
+        runCatching { SelinuxContext.healLinksIfDrifted(ctx, root) }
+            .onFailure { Log.w(TAG, "bootstrap symlink heal failed: " + it.message) }
+        val mark = File(root, BOOTSTRAP_MARKER)
         if (mark.isFile) {
             /*
              * ★标记有两种语义，不能一律当成「已就绪」（v1.6.17）。
@@ -1304,13 +1361,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 emptyList()
             } else {
                 runCatching {
-                    when (option.pkgManager) {
-                        LinuxRootfsCatalog.PackageManager.APK ->
-                            verifyApkInstalled(option.flavor.extraPackages, option)
-
-                        LinuxRootfsCatalog.PackageManager.APT ->
-                            verifyAptInstalled(option.flavor.extraPackages, option)
-                    }
+                    verifyAptInstalled(option.flavor.extraPackages, option)
                 }.getOrElse {
                     // 容器起不来时别把重试也堵死：当作「有缺失」，让它再试一次。
                     Log.w(TAG, "flavor package probe failed: " + it.message)
@@ -1328,91 +1379,15 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         // glibc 发行版的 node 不在 apt 源里（需要 >= 24.9，镜像里只有 18.x），
         // 单独走官方 tarball。它必须和基础包一起装完，否则 readiness() 立刻
         // 判 NeedsPackages，用户点「补齐依赖」也补不上（apt 装 nodejs 是 18.x）。
-        if (option.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL) {
-            runCatching { installNodeTarball(option) }
-                .onFailure { Log.w(TAG, "node tarball install failed: " + it.message) }
-        }
+        runCatching { installNodeTarball(option) }
+            .onFailure { Log.w(TAG, "node tarball install failed: " + it.message) }
 
         val pkgs = BOOTSTRAP_PACKAGES + option.flavor.extraPackages
-        val ok = when (option.pkgManager) {
-            LinuxRootfsCatalog.PackageManager.APK -> {
-                // ★不要在这里额外跑 `apk update`。
-                //
-                // 我一度以为「全新 minirootfs 没有包索引 → apk add 必失败」，
-                // 于是加了一次 apk update。**那是假根因，已撤回**。实测：
-                //
-                //   $ apk add --no-progress bash          # var/cache/apk 为空
-                //   fetch .../APKINDEX.tar.gz             # ← apk add 自己会抓
-                //   (1/4) Installing ncurses-terminfo-base ...
-                //   rc=0
-                //
-                // `apk add` 在索引缺失时会自动 fetch，不需要前置 update。
-                // 当时看到失败，是因为**没带 DSH_DNS_PORT**：musl 把 DNS 发到 53
-                // 无人监听 → fetch 报 temporary error → 回落成 "no such package"。
-                // 带上端口后同样空索引一次成功。
-                //
-                // 所以这里只做一件事：add。多跑一次 update 是白白多一轮联网，
-                // 在慢网/离线时还会多等一个超时。
-                val r = LinuxContainerRunner.get(ctx).run(
-                    guestPath = "/sbin/apk",
-                    // --no-chown：同 LinuxPackageManager.install 里的说明 ——
-                    // 非 root 容器下 apk 改属主必失败。
-                    // ★合并（2026-11-09）：参数用 pkgs（= BOOTSTRAP_PACKAGES +
-                    //   option.flavor.extraPackages），不能退成 BOOTSTRAP_PACKAGES，
-                    //   否则切到 DEV / GUI 形态时额外包永远不装。
-                    args = listOf("add", "--no-progress", "--no-chown") + pkgs,
-                    timeoutMs = 600_000L,
-                    // 必须跳过 ensureReady：它会回调本方法，形成
-                    // run -> ensureReady -> ensureBootstrapPackages -> run 的死循环
-                    // （实测表现：启动变慢、.dsh-bootstrap 永远不出现）。
-                    skipReady = true,
-                    option = option,
-                )
-                if (!r.ok) {
-                    // ★别只打 combined()：它会把空行 trim 成空串，看起来像"没报错"。
-                    // 这里把 rc 与两路长度都打出来，否则「bootstrap failed: 」后面
-                    // 一片空白，完全无法判断是没网、索引空、还是被杀。
-                    Log.w(
-                        TAG,
-                        "bootstrap failed (will retry next boot): rc=${r.exitCode} " +
-                            "timedOut=${r.timedOut} " +
-                            "stdout=${r.stdout.length}B stderr=${r.stderr.length}B " +
-                            r.combined().take(400),
-                    )
-                }
-                // ★退出码 0 不等于装上了（v1.7.16，真机 2026-11-13）。
-                //   apk 在部分包失败时**退出码仍是 0 之外的预期码**，但更常见的
-                //   陷阱是「索引抓不到 → 逐包 temporary error → 只装了缓存里那几个」。
-                //   实测 Alpine dev 形态：build-base/git/python3/py3-pip 全缺，
-                //   apk 报了 12 个 ERROR，而 BOOTSTRAP_PROBE_FILES 只查 bash/curl/
-                //   ca-certificates 三个基础文件 —— 三个都在，于是写下「成功」标记。
-                //   核验必须按**实际请求的包名**逐个问 apk，而不是查固定三个文件。
-                // ★判据是「包真的在不在」，退出码只用来记日志。
-                //   apk 有两类假信号，方向相反，都必须靠逐个核对包消解：
-                //   ① rc=0 但索引抓不到、逐包 temporary error → 大部分包没装上
-                //      （实测 dev 形态：build-base/git/python3/py3-pip 全缺）。
-                //   ② rc!=0 但包已装上 —— apk 的目录权限/触发器阶段报错会拉高
-                //      退出码（实测 `apk add xvfb` → rc=28 "2 errors updating
-                //      directory permissions"，而 /usr/bin/Xvfb 确实已落地）。
-                //   按 rc 判会在 ② 上误判失败、在 ① 上误判成功，两种都会写错标记。
-                val missing = verifyApkInstalled(pkgs, option)
-                if (missing.isNotEmpty()) {
-                    Log.w(
-                        TAG,
-                        "apk install incomplete: rc=${r.exitCode} missing=" +
-                            missing.joinToString(","),
-                    )
-                }
-                missing.isEmpty()
+        val ok = installPackagesApt(option, pkgs).also { res ->
+            if (!res.ok) {
+                Log.w(TAG, "bootstrap failed (will retry next boot): " + res.raw.take(400))
             }
-
-            LinuxRootfsCatalog.PackageManager.APT ->
-                installPackagesApt(option, pkgs).also { res ->
-                    if (!res.ok) {
-                        Log.w(TAG, "bootstrap failed (will retry next boot): " + res.raw.take(400))
-                    }
-                }.ok
-        }
+        }.ok
         // ★成功标记必须以**文件真的在**为前提（v1.7.14）。
         //
         // 环境层的 ok 来自包管理器退出码/装包流程，而界面层的判据是
@@ -1810,6 +1785,19 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             missing = verifyAptInstalled(packages, option)
             sb.append("round $rounds: missing=").append(missing.joinToString(",")).append('\n')
         }
+        // apt 包会把绝对软链写到 /usr/lib/jvm、/etc/alternatives 等任意嵌套目录；
+        // 只扫 /usr/bin 覆盖不到真实目标，而在无 chroot 的 seccomp 容器里宿主内核
+        // 会按宿主根解析这些绝对目标。每轮 dpkg 收尾后统一把 rootfs 内的绝对软链
+        // 相对化，失败不影响装包判据，实际修复数写入 transcript 便于归因。
+        runCatching {
+            val relinked = RootfsModes.repairAbsoluteLinksDeep(rootfsDir(option))
+            if (relinked > 0) {
+                sb.append("normalized absolute symlinks: ").append(relinked).append('\n')
+                Log.i(TAG, "apt: normalized $relinked absolute symlink(s)")
+            }
+        }.onFailure {
+            Log.w(TAG, "apt: symlink normalization failed: " + it.message)
+        }
         // ⑥ 最后核对：请求的包**真的**进了 dpkg 数据库没有（v1.7.14）。
         //
         // 少了这一步就是假绿：③ 的 dpkg -i 明文「rc 不作判据」，而 configure 对
@@ -1837,41 +1825,6 @@ class LinuxEnvironmentManager(private val ctx: Context) {
     }
 
     /**
-     * 核对一批 apk 包是否真的装上了。返回仍然缺的那些。
-     *
-     * 判据用 `apk info -e <pkg>`（exists）而不是退出码：
-     * apk 在「索引抓不到 / 镜像临时错误」时会逐包打 ERROR 并继续，
-     * 最后只装上了缓存里已有的那几个，退出码却仍可能是 0（实测 python3 那次是 12）。
-     * 两者都会让「装完了」的判断与「文件在不在」分叉。
-     *
-     * `apk info -e` 对每个包返回 0/1，所以这里必须**一次问一个**，
-     * 不能用 `apk info <a> <b>`（那条会把参数当成要匹配的模式，语义不同）。
-     * 但为省进程数，合并成一条 shell：把所有包丢进去循环，只回传缺的。
-     */
-    private fun verifyApkInstalled(packages: List<String>, option: LinuxRootfsCatalog.Option): List<String> {
-        if (packages.isEmpty()) return emptyList()
-        // 包名来自 RootfsCatalog 常量，不含引号/空格；仍做一次白名单式的清洗，
-        // 避免将来有人从用户输入拼进来。
-        val safe = packages.filter { it.matches(Regex("[A-Za-z0-9._+@-]+")) }
-        if (safe.isEmpty()) return packages
-        val script = safe.joinToString(" ") { p ->
-            "apk info -e '$p' >/dev/null 2>&1 || echo '$p'"
-        }
-        val r = LinuxContainerRunner.get(ctx).run(
-            "/bin/sh",
-            listOf("-c", script),
-            60_000L,
-            skipReady = true,
-            option = option,
-        )
-        val missing = r.stdout.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-        return packages.filter { it in missing }
-    }
-
-    /**
      * 这批包是不是真的都装上了。空列表 = 全在，否则是仍缺的包名。
      *
      * 供 UI 层自愈 bootstrap 标记时核对用（LinuxActivity.healBootstrapMarker）。
@@ -1881,11 +1834,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      * （实测后果：GUI 形态显示「已就绪」，点「开始画面」报 Xvfb: not found）。
      */
     fun missingPackages(option: LinuxRootfsCatalog.Option, packages: List<String>): List<String> =
-        when (option.pkgManager) {
-            LinuxRootfsCatalog.PackageManager.APK -> verifyApkInstalled(packages, option)
-
-            LinuxRootfsCatalog.PackageManager.APT -> verifyAptInstalled(packages, option)
-        }
+        verifyAptInstalled(packages, option)
 
     /**
      * 核对一批包是否真的 `install ok installed`。返回仍然缺的那些。
@@ -1920,12 +1869,6 @@ class LinuxEnvironmentManager(private val ctx: Context) {
 
     /** apt 装包结果（带原始输出，纪律：跑不通必须贴原始报错） */
     data class AptResult(val ok: Boolean, val raw: String)
-
-    /** 打开内置的 rootfs 资产 */
-    private fun openAssetRootfs(assetPath: String): InputStream {
-        val raw = ctx.assets.open(assetPath)
-        return GZIPInputStream(BufferedInputStream(raw, 64 * 1024), 64 * 1024)
-    }
 
     // ==================== tar 解包 ====================
 
@@ -2120,9 +2063,6 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 }
             }
         }
-        // busybox 本体必须可执行（断言，不做静默容错）
-        File(root, "bin/busybox").takeIf { it.isFile }?.setExecutable(true, false)
-        File(root, "sbin/apk").takeIf { it.isFile }?.setExecutable(true, false)
     }
 
     private fun looksExecutable(f: File): Boolean {
@@ -2274,16 +2214,6 @@ class LinuxEnvironmentManager(private val ctx: Context) {
 
         private const val TAG = "LinuxEnv"
 
-        /** 随包的 rootfs 资产（Alpine）。glibc 发行版见 [LinuxRootfsCatalog] */
-        private const val ASSET_ROOTFS = "linux/rootfs-bootstrap.tgz"
-
-        /**
-         * 资产版本号。与 tar 内容一起变更时递增 —— 但注意：**版本变化不会重装**
-         * （见 [ensureDeployed]），避免抹掉用户已装的软件；只有 [ensureDeployed]
-         * 传 force=true 才真重装。
-         */
-        const val ASSET_VERSION = "alpine-3.22.0-bootstrap"
-
         /** 部署完成标记 */
         private const val MARKER = ".dsh-deployed"
 
@@ -2418,66 +2348,6 @@ class LinuxEnvironmentManager(private val ctx: Context) {
 
         /** 基础包安装完成标记（存在即视为已尝试，不重复装） */
         private const val BOOTSTRAP_MARKER = ".dsh-bootstrap"
-
-        /**
-         * apk 仓库地址 —— **必须按发行版版本分流**。
-         *
-         * ★原实现只有一份写死 v3.22 的常量，加了 Alpine 3.23 之后成了真 bug：
-         *   3.23 的 rootfs 会拿 3.22 的索引装包，等于把整个包系统往回降级。
-         *   3.23 里 musl 1.2.6 / gcc 15 的包依赖 3.23 的新 soname，装 3.22 的
-         *   旧包会缺依赖、甚至 `apk` 自己都跑不起来（它自己也来自该仓库）。
-         *
-         * 用 `mirrors` 段里的版本号注册表而不是写两遍字面量：以后加 3.24
-         * 只需要在 [APK_MIRROR_VERSION] 里加一行。
-         */
-        private val APK_MIRROR_VERSION: Map<LinuxRootfsCatalog.Family, String> = mapOf(
-            LinuxRootfsCatalog.Family.ALPINE to "v3.22",
-            LinuxRootfsCatalog.Family.ALPINE_EDGE to "v3.23",
-            // ★故意不登记 UBUNTU：它走 apt，apkRepositories 不该被调用。
-            //   登记成 v3.22 会让「误调」得到一个看似正常实则可笑的阿里云 Alpine
-            //   仓库地址 —— 比直接抛错更难查。缺登记 → error() 会立刻说出来。
-        )
-
-        /**
-         * 取该发行版的 apk 仓库地址。
-         *
-         * ★缺映射时 **fail-fast，不静默回落**。
-         *
-         * 原实现是 `?: "v3.22"`。那正是 8e91833f 修掉的那个严重 bug 的形态：
-         * 3.23 的 rootfs 拿 3.22 的索引装包 → 新 soname 依赖全找不到 → 连 `apk`
-         * 自己都可能起不来。把它写成"有个值"的缺省，等于让**下一次忘记登记**
-         * 的行为与那次事故完全一样，而且没有任何信号。
-         *
-         * 这里改成显式报错：加了新 Alpine 家族却忘了登记，构建期探针 G2/G3 会红；
-         * 真跑到运行时也会立刻炸出清晰原因，而不是悄悄降级。
-         *
-         * @throws IllegalStateException 该发行版没有 apk 仓库登记
-         */
-        fun apkRepositories(option: LinuxRootfsCatalog.Option): List<String> {
-            val v = APK_MIRROR_VERSION[option.family]
-                ?: error(
-                    "no apk mirror version registered for family '${option.family.id}'. " +
-                        "Add it to APK_MIRROR_VERSION — falling back silently would install " +
-                        "packages from the wrong Alpine release (see 8e91833f)."
-                )
-            // ★镜像源必须换快的那家（2026-11-24 实测，模拟器 x86_64 / 同一容器 /
-            //   同一 8 秒窗口 / 同一个 mono-6.14.1-r0.apk）：
-            //     http://mirrors.aliyun.com          2,595,682 B → 324 KB/s
-            //     https://mirrors.tuna.tsinghua.edu.cn  29,114,010 B → 3.6 MB/s
-            //   差 11 倍。后果不是「慢一点」，而是**大包必然装不上**：
-            //   LinuxPackageManager.install 的默认 timeoutMs 是 600_000，
-            //   mono 84MB 在 324KB/s 下要 4.3 分钟（刚好擦边），dotnet8-sdk
-            //   闭包 522MB 要 27 分钟 —— 实测两次都在 600s 被砍，
-            //   日志只有一句 `apk add X: rc-ok=false verified=false`，
-            //   而中途已下载的部分留在 rootfs 里，用户重试又是从头开始。
-            //   现场表现是「扩展中心点安装，等十分钟，报 Install failed」。
-            //   清华源同时是 https，少一层明文风险。阿里云的 /etc/hosts 旧账
-            //   与本条无关（那说的是 DNS 不能用时写死 IP，早已改成真 DNS）。
-            return listOf(
-                "https://mirrors.tuna.tsinghua.edu.cn/alpine/$v/main",
-                "https://mirrors.tuna.tsinghua.edu.cn/alpine/$v/community",
-            )
-        }
 
         /**
          * 静态 hosts。

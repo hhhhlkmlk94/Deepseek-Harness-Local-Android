@@ -1084,8 +1084,27 @@ object EndpointCatalog {
                         "④ stdout 与 stderr 分开返回，不合并 —— 便于区分「没输出」与「报错了」。",
                     examples = listOf(
                         "dev linux/exec cmd='uname -m'",
-                        "dev linux/exec cmd='apk add --no-progress curl' timeout_ms=60000",
+                        "dev linux/exec cmd='apt-get -o APT::Sandbox::User= update' timeout_ms=60000",
                     ),
+                ),
+                e(
+                    "linux/qemu-amd64", "GET", "/dev/linux/qemu-amd64",
+                    "可选 x86_64/QEMU 支持状态（仅 arm64 主机，默认不装）",
+                    cap = "linux",
+                    limits = "① 只支持 arm64 主机；x86_64 设备直接原生运行。\n" +
+                        "② 不注册 binfmt_misc（无 root），只提供显式包装 `amd64 <binary>` 与 `amd64-uname`。\n" +
+                        "③ 单进程/静态 x86_64 工具可用；guest 内再 exec 另一个 x86_64 程序需要 binfmt，当前不保证。",
+                    examples = listOf("dev linux/qemu-amd64"),
+                ),
+                e(
+                    "linux/qemu-amd64/install", "POST", "/dev/linux/qemu-amd64/install",
+                    "显式安装/重装 qemu-user + 最小 amd64 sysroot",
+                    cap = "linux",
+                    body = "{\"force\":false}",
+                    limits = "① 需要先部署 Ubuntu rootfs。\n" +
+                        "② 首次下载 qemu-user 与 amd64 base（约 30MB），解压后占用更大。\n" +
+                        "③ force=true 会删除并重装 /opt/dsh-amd64 sysroot。",
+                    examples = listOf("dev linux/qemu-amd64 install"),
                 ),
             )
         ),

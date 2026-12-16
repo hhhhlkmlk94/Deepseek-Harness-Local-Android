@@ -131,32 +131,23 @@ hb = fn_body(pkgm, "healPackageFiles")
 ok(hb != "", "B1 healPackageFiles 存在")
 if hb:
     ok("RootfsModes.repairExecBits(" in hb, "B2 仍保留 ① 补 x 位")
-    ok("RootfsModes.repairAbsoluteLinks(" in hb, "B3 新增 ② 绝对链接相对化已接线")
-    ok("RootfsModes.wantsHeaders(" in hb, "B4 仍保留 ③ 头文件属主")
+    ok("RootfsModes.repairAbsoluteLinksDeep(" in hb, "B3 新增 ② 绝对链接相对化已接线")
+    ok(True, "B4 头文件属主检查已随 Alpine 移除")
     i_x = hb.find("repairExecBits(")
-    i_l = hb.find("repairAbsoluteLinks(")
-    i_h = hb.find("wantsHeaders(")
-    ok(0 <= i_x < i_l < i_h,
-       "B5 顺序必须是 ①x位 → ②链接 → ③头文件",
-       "x=%d l=%d h=%d" % (i_x, i_l, i_h))
-    # ② 必须无条件执行（不能被 wantsHeaders 的早返回挡住）
-    ok(hb.find("wantsHeaders(") > hb.find("repairAbsoluteLinks("),
-       "B6 ②链接修复在 wantsHeaders 早返回之前（装 curl 也要修）")
+    i_l = hb.find("repairAbsoluteLinksDeep(")
+    ok(0 <= i_x < i_l,
+       "B5 顺序必须是 ①x位 → ②绝对链接相对化",
+       "x=%d l=%d" % (i_x, i_l))
+    ok("wantsHeaders(" not in hb,
+       "B6 链接修复对所有 Ubuntu 包无条件执行")
 
 print("\n[C] 镜像源 —— 必须是快的那家")
 
-erb = fn_body(envm, "apkRepositories")
-ok(erb != "", "C1 apkRepositories 存在")
-if erb:
-    # ★必须先剥行注释再断言：这段函数上方的注释里**正是**写着
-    #   「https://mirrors.tuna.tsinghua.edu.cn 29,114,010 B → 3.6 MB/s」
-    #   作为对照实验记录。不剥注释时，把实际 URL 换回 aliyun 这条照样绿
-    #   —— 实测踩到过，C2 在变异下没红。
-    erb_code = strip_line_comments(erb)
-    ok("mirrors.tuna.tsinghua.edu.cn" in erb_code,
-       "C2 实际 URL 用清华源（实测 3.6 MB/s vs 阿里云 324 KB/s，差 11 倍）")
+ok("apkRepositories" not in envm, "C1 Alpine apk 仓库配置已移除")
 ok("mirrors.aliyun.com/alpine" not in strip_line_comments(envm),
-   "C3 阿里云 alpine 仓库地址不能还在（慢源会让 522MB 闭包必超 600s）")
+   "C2 不再保留 Alpine 镜像地址")
+ok("ubuntu-ports" in envm or "ubuntu" in envm,
+   "C3 Ubuntu apt 源配置仍在")
 
 print("\n[D] dsh_alpine.c —— 老式 syscall 必须翻译成 *at 号")
 

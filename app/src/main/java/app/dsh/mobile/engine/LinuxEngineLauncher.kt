@@ -214,11 +214,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // node 位置随发行版不同：
         //   Alpine - apk add nodejs 落在 usr/bin/node
         //   Ubuntu - Node 官方预编译包解到 /opt/node/bin/node（apt 源里没有 22）
-        val nodeRel = when (option.nodeStrategy) {
-            LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE -> listOf("usr/bin/node", "bin/node")
-            LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL ->
-                listOf(LinuxRootfsCatalog.GLIBC_NODE_PATH.trimStart('/'))
-        }
+        val nodeRel = listOf(LinuxRootfsCatalog.GLIBC_NODE_PATH.trimStart('/'))
         val hasNode = nodeRel.any { File(rootfs, it).isFile }
         if (!hasNode) {
             return Readiness.NeedsPackages(
@@ -544,39 +540,20 @@ class LinuxEngineLauncher(private val ctx: Context) {
     fun apkAdd(packages: List<String>, timeoutMs: Long = 300_000L): LinuxContainerRunner.Result {
         if (packages.isEmpty()) return LinuxContainerRunner.Result(0, "", "")
         val option = env.activeOption()
-        return when (option.pkgManager) {
-            LinuxRootfsCatalog.PackageManager.APK -> LinuxContainerRunner.get(ctx).run(
-                guestPath = "/sbin/apk",
-                // --no-chown：容器按 App uid 运行，apk 给包内文件 chown 必被
-                // 内核拒成 EPERM；不加会逐文件刷屏并让退出码假失败。
-                args = listOf("add", "--no-progress", "--no-chown") + packages,
-                timeoutMs = timeoutMs,
-            )
-
-            // apt 侧必须两步（见 LinuxEnvironmentManager.installPackagesApt）
-            LinuxRootfsCatalog.PackageManager.APT -> {
-                val r = env.installPackagesApt(option, packages, timeoutMs)
-                LinuxContainerRunner.Result(if (r.ok) 0 else 1, r.raw, "")
-            }
-        }
+        val r = env.installPackagesApt(option, packages, timeoutMs)
+        return LinuxContainerRunner.Result(if (r.ok) 0 else 1, r.raw, "")
     }
 
     /** 已装包列表（Alpine: `apk info`；Ubuntu: `dpkg-query`） */
     fun apkList(): List<String> {
         val option = env.activeOption()
-        val r = when (option.pkgManager) {
-            LinuxRootfsCatalog.PackageManager.APK ->
-                LinuxContainerRunner.get(ctx).run("/sbin/apk", listOf("info"), 60_000)
-
-            LinuxRootfsCatalog.PackageManager.APT -> LinuxContainerRunner.get(ctx)
-                .run(
-                    "/usr/bin/dpkg-query",
-                    // 每行输出一个包名。字符串用 $ 转义 + \n：Kotlin 里 "\$" 是字面量 $，
-                    // "\n" 是换行，dpkg-query 的 -f 需要真实换行符。
-                    listOf("-f", "\${Package}\n", "-W"),
-                    60_000,
-                )
-        }
+        val r = LinuxContainerRunner.get(ctx).run(
+            "/usr/bin/dpkg-query",
+            // 每行输出一个包名。字符串用 $ 转义 + \n：Kotlin 里 "\$" 是字面量 $，
+            // "\n" 是换行，dpkg-query 的 -f 需要真实换行符。
+            listOf("-f", "\${Package}\n", "-W"),
+            60_000,
+        )
         return if (!r.ok) emptyList() else r.stdout.lines().map { it.trim() }.filter { it.isNotEmpty() }
     }
 
@@ -628,10 +605,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
 
     /** 容器内 node 的绝对路径（跟随发行版） */
     fun nodePath(option: LinuxRootfsCatalog.Option = env.activeOption()): String =
-        when (option.nodeStrategy) {
-            LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE -> NODE_IN_CONTAINER
-            LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL -> LinuxRootfsCatalog.GLIBC_NODE_PATH
-        }
+        LinuxRootfsCatalog.GLIBC_NODE_PATH
 
     /**
      * 构造在容器内开一个**交互式登录 shell** 的 argv（供 PTY 会话用）。

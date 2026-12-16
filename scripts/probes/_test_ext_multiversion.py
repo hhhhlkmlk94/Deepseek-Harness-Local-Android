@@ -10,6 +10,7 @@
 这几类是「加一个版本忘了改一处」的典型残留：数据加了但 UI 没传，
 表现是永远装默认版本，且界面上看不出任何异常。
 """
+import gzip
 import json
 import os
 import re
@@ -19,7 +20,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CAT = os.path.join(ROOT, "app", "src", "main", "assets", "extensions", "catalog.json")
 CAT_ZH = os.path.join(ROOT, "app", "src", "main", "assets", "extensions",
                       "catalog.zh-rCN.json")
-IDX = os.path.join(ROOT, "app", "src", "main", "assets", "linux", "apkindex-names.txt")
+IDX = os.path.join(ROOT, "scripts", "probes", "data", "aptindex-names.txt.gz")
+RECIPES = os.path.join(ROOT, "app", "src", "main", "assets", "linux", "ubuntu-recipes.json")
 BRIDGE = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
                       "engine", "LinuxExtensionBridge.kt")
 ACT = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
@@ -43,12 +45,9 @@ print("== A. catalog 多版本数据 ==")
 check("A1 catalogVersion 提到 3（加了 versions 字段）", cat.get("catalogVersion") == 3,
       f'got {cat.get("catalogVersion")}')
 
-# APKINDEX 里的包名集合（去掉版本号）
-have = set()
-for line in open(IDX, encoding="utf-8", errors="replace"):
-    m = re.match(r"^([a-zA-Z0-9_.+-]+)-[0-9]", line.strip())
-    if m:
-        have.add(m.group(1))
+# Ubuntu noble 索引里的包名集合
+have = set(l.strip() for l in gzip.open(IDX, "rt", encoding="utf-8", errors="ignore") if l.strip() and not l.startswith("#"))
+recipes = {r["id"]: r for r in json.load(open(RECIPES, encoding="utf-8"))["recipes"]}
 
 ver_items = {k: v for k, v in items.items() if v.get("versions")}
 check("A2 至少 4 个扩展带多版本", len(ver_items) >= 4, f"got {len(ver_items)}")
@@ -66,12 +65,12 @@ for eid, it in ver_items.items():
 check("A3 版本 id 唯一且 packages 非空", all_ok)
 
 miss = []
-for eid, it in ver_items.items():
-    for v in it["versions"]:
-        for p in v["packages"]:
+for eid in ver_items:
+    for v in recipes.get(eid, {}).get("versions", []):
+        for p in v.get("packages", []):
             if p not in have:
                 miss.append(f"{eid}:{v['id']}:{p}")
-check("A4 所有版本包名都在 Alpine 索引里", not miss, ",".join(miss[:5]))
+check("A4 所有 Ubuntu 版本包名都在 noble 索引里", not miss, ",".join(miss[:5]))
 
 check("A5 中英文 catalog 的扩展数一致", len(items) == len(items_zh),
       f'{len(items)} vs {len(items_zh)}')
@@ -156,7 +155,7 @@ check("B13 已装状态显示实际装着的那一版的包版本",
 # alpinePackagesOf 已被「按发行版映射」的 packagesOf(packages, family) 取代
 # （双发行版支持），一键装齐的语义不变：默认版本 + 所有可选版本都算进去。
 check("B14 一键装齐覆盖所有版本",
-      "for (v in e.versions) out += packagesOf(v.packages, family)" in bridge)
+      "for (v in e.versions) out += packagesOf(e, v.id, family, ctx)" in bridge)
 
 print("\n== C. 图标资源齐全 ==")
 badres = []
@@ -174,7 +173,7 @@ print("\n== D. 反例守卫（防止探针自身退化）==")
 # 去掉 resolvePackages 的 null 返回后 B2 必须变红 —— 这里只做静态确认那条
 # 断言确实是「return null」而不是「?: 默认值」
 check("D1 B2 没有写成 Elvis 回落",
-      "?: alpinePackagesOf(ext.packages)" not in bridge.split("fun state(")[0].split("fun resolvePackages(")[-1][:400])
+      re.search(r"fun resolvePackages[\s\S]{0,400}\?: return null", bridge) is not None)
 
 print(f"\n{'='*50}")
 if fails:

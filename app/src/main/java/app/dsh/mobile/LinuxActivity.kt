@@ -591,7 +591,7 @@ class LinuxActivity : ThemedActivity() {
             # xterm hits the same wall: without the shim it prints
             # "setegid(...): Operation not permitted" and exits, leaving the frame
             # area blank -- which the user still sees as "start screen does nothing".
-            LD_PRELOAD=${'$'}KBSHIM nohup xterm -T 'DSH Container' -geometry 100x30 -e sh -c 'echo CONTAINER READY; uname -m; cat /etc/alpine-release 2>/dev/null; exec sh' >/tmp/xterm.log 2>&1 &
+            LD_PRELOAD=${'$'}KBSHIM nohup xterm -T 'DSH Container' -geometry 100x30 -e sh -c 'echo CONTAINER READY; uname -m; cat /etc/os-release 2>/dev/null | head -2; exec sh' >/tmp/xterm.log 2>&1 &
             echo ${'$'}! > $stateDir/dsh-xterm.pid
             sleep 2
             nohup /x11frsrv ${shared} 1280 720 30 >/tmp/x11frsrv.log 2>&1 &
@@ -843,7 +843,7 @@ class LinuxActivity : ThemedActivity() {
         addView(actionRow(
             getString(R.string.linux_action_devtools),
             getString(R.string.linux_action_devtools_sub),
-        ) { installPackages(listOf("nodejs", "git", "make", "gcc", "musl-dev")) })
+        ) { installPackages(DEVTOOLS_PACKAGES) })
         addView(actionRow(
             getString(R.string.linux_action_terminal),
             getString(R.string.linux_action_terminal_sub),
@@ -1097,14 +1097,7 @@ class LinuxActivity : ThemedActivity() {
         val extrasReady = env.flavorPackagesReady(active)
 
         // 缺哪个前置产物：与 readiness() 同一套静态判据（不起容器进程）
-        val missingDep = when (active.family) {
-            LinuxRootfsCatalog.Family.ALPINE,
-            LinuxRootfsCatalog.Family.ALPINE_EDGE ->
-                listOf("bin/bash" to R.string.linux_err_need_bash).firstOrNull {
-                    !File(env.rootfsDir(active), it.first).isFile
-                }
-            else -> null
-        }
+        val missingDep: Pair<String, Int>? = null
 
         if (hidden) {
             guideCard.addView(TextView(this).apply {
@@ -1311,14 +1304,7 @@ class LinuxActivity : ThemedActivity() {
             //   options 里 Alpine 只有一条，catalog 会展开成
             //   「Alpine 3.22 / Alpine 3.22 Dev / Alpine 3.22 GUI」三行 ——
             //   三者共享同一个 rootfs 目录，只是首启额外装的包不同。
-            val groups = LinuxRootfsCatalog.catalog.groupBy { g ->
-                when {
-                    g.flavor == LinuxRootfsCatalog.Flavor.BASE &&
-                        g.pkgManager == LinuxRootfsCatalog.PackageManager.APK -> Group.BASE
-                    g.pkgManager == LinuxRootfsCatalog.PackageManager.APK -> Group.MORE
-                    else -> Group.OTHER
-                }
-            }
+            val groups = LinuxRootfsCatalog.catalog.groupBy { Group.BASE }
 
             fun addRow(opt: LinuxRootfsCatalog.Option) {
                 val deployed = env.isDeployed(opt)
@@ -1533,15 +1519,9 @@ class LinuxActivity : ThemedActivity() {
      */
     @Suppress("UNUSED_PARAMETER")
     private fun sizeLine(opt: LinuxRootfsCatalog.Option, installed: Boolean): String {
-        val src = opt.source
-        val compressed = when (src) {
-            is LinuxRootfsCatalog.RootfsSource.Bundled -> src.compressedBytes
-            is LinuxRootfsCatalog.RootfsSource.Remote -> src.compressedBytes
-        }
-        val extracted = when (src) {
-            is LinuxRootfsCatalog.RootfsSource.Bundled -> src.extractedBytes
-            is LinuxRootfsCatalog.RootfsSource.Remote -> src.extractedBytes
-        }
+        val src = opt.source as LinuxRootfsCatalog.RootfsSource.Remote
+        val compressed = src.compressedBytes
+        val extracted = src.extractedBytes
         // ★v1.5.3：把 flavor 的额外体积算进去。
         //   之前三个形态（base/Dev/GUI）体积行**完全一样**都是「3.5 MB / 8.1 MB」，
         //   而 Dev 实际还要多下 48MB、多占 250MB —— 用户在点之前看不到任何差异，
@@ -1574,10 +1554,7 @@ class LinuxActivity : ThemedActivity() {
             toast(getString(R.string.linux_workbench_busy_blocked))
             return
         }
-        val needBytes = when (val src = opt.source) {
-            is LinuxRootfsCatalog.RootfsSource.Bundled -> src.extractedBytes
-            is LinuxRootfsCatalog.RootfsSource.Remote -> src.extractedBytes
-        }
+        val needBytes = (opt.source as LinuxRootfsCatalog.RootfsSource.Remote).extractedBytes
         // free<=0 表示探测不到，不是真的没空间 —— 不拦，让部署报真实原因
         val free = filesDir.usableSpace
         val deployed = env.isDeployed(opt)
@@ -1753,9 +1730,7 @@ class LinuxActivity : ThemedActivity() {
             // （[LinuxRootfsCatalog.nodeTarball] 的注释记了 22.14.0 静默退出的实测）。
             // 所以「装 node」这个动作在 glibc 系上必须换成官方预编译包；
             // 走 apt 只会装上一个跑不起来、且 readiness() 依然判缺依赖的版本。
-            if (packages.contains("nodejs") &&
-                opt.nodeStrategy != LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE
-            ) {
+            if (packages.contains("nodejs")) {
                 noteBusyLine(getString(R.string.linux_pkg_installing_node_official))
                 val okNode = runCatching { env.installNodeTarball(opt) }.getOrDefault(false)
                 return@runAsync if (okNode) {
@@ -1797,7 +1772,7 @@ class LinuxActivity : ThemedActivity() {
         val base = LinuxEnvironmentManager.BOOTSTRAP_PACKAGES + opt.flavor.extraPackages
         // 缺 node 的话并进同一次安装：分两次装，包管理器的「第几个 / 共几个」会从头再数一遍，
         // 进度条走到头又退回去。
-        val needNode = opt.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE && !nodePresent(opt)
+        val needNode = false
         val wanted = if (needNode) base + "nodejs" else base
         val names = wanted.joinToString(" ")
         val boot = footprint(opt, PackageGroup.BOOTSTRAP)
@@ -1843,16 +1818,14 @@ class LinuxActivity : ThemedActivity() {
             //   页面显示已就绪而容器里没有 curl，且永不重试。判据要与界面层同源。
             if (!env.flavorPackagesReady(opt) &&
                 bootstrapFilesPresent(opt) &&
-                (opt.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE || nodePresent(opt))
+                nodePresent(opt)
             ) {
                 runCatching { bootstrapMarker(opt).writeText(base.joinToString(",")) }
                     .onFailure { android.util.Log.w("LinuxActivity", "marker write failed: " + it.message) }
             }
 
             var after = runCatching { launcher.readiness() }.getOrNull()
-            if (after is LinuxEngineLauncher.Readiness.NeedsPackages &&
-                opt.nodeStrategy != LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE
-            ) {
+            if (after is LinuxEngineLauncher.Readiness.NeedsPackages) {
                 // 这个发行版的 node 不在包管理器源里（apt 只有 18.x，引擎要求 >= 24.9），
                 // 必须走官方预编译 tarball（v1.7.13 补齐 —— 此前这里是直接报错返回，
                 // 于是「补齐依赖」在 Ubuntu 上永远失败，用户只能反复删了重装）。
@@ -1864,11 +1837,7 @@ class LinuxActivity : ThemedActivity() {
                 after = runCatching { launcher.readiness() }.getOrNull()
             }
             if (after is LinuxEngineLauncher.Readiness.NeedsPackages) {
-                val n = pkg.install(listOf("nodejs"), onLine = ::noteBusyLine)
-                if (!n.ok) {
-                    return@runAsync "✗ ${opt.installCommand} nodejs failed:\n" +
-                        "${n.rawOutput.takeLast(2000)}\n${installDiagnosis()}"
-                }
+                return@runAsync "✗ ${getString(R.string.linux_err_env_not_ready)}"
             }
             "✓ ${opt.installCommand} $names\n${r.rawOutput.takeLast(1500)}"
         }
@@ -2303,10 +2272,7 @@ class LinuxActivity : ThemedActivity() {
 
     /** 部署（下载 → 解包 → 装基础软件）的进度计划 */
     private fun deployPlan(opt: LinuxRootfsCatalog.Option): BusyPlan {
-        val unpack = when (val src = opt.source) {
-            is LinuxRootfsCatalog.RootfsSource.Bundled -> src.extractedBytes
-            is LinuxRootfsCatalog.RootfsSource.Remote -> src.extractedBytes
-        }
+        val unpack = (opt.source as LinuxRootfsCatalog.RootfsSource.Remote).extractedBytes
         val boot = footprint(opt, PackageGroup.BOOTSTRAP)
         return BusyPlan(
             kind = BusyKind.DEPLOY,
@@ -2346,20 +2312,7 @@ class LinuxActivity : ThemedActivity() {
      * 不参与任何判断；软件源更新后会有几个百分点的出入，x86_64 上的包体积也略有不同。
      * 其它发行版没有量过，返回 null —— 界面上就不写具体数字。
      */
-    private fun footprint(opt: LinuxRootfsCatalog.Option, group: PackageGroup): Footprint? =
-        when (opt.family) {
-            LinuxRootfsCatalog.Family.ALPINE -> when (group) {
-                PackageGroup.BOOTSTRAP -> Footprint(14, 3_271_557L, 9_804_108L)
-                PackageGroup.NODE -> Footprint(14, 24_777_851L, 67_462_961L)
-                PackageGroup.DEVTOOLS -> Footprint(32, 87_493_181L, 237_974_396L)
-            }
-            LinuxRootfsCatalog.Family.ALPINE_EDGE -> when (group) {
-                PackageGroup.BOOTSTRAP -> Footprint(14, 3_397_386L, 10_274_984L)
-                PackageGroup.NODE -> Footprint(14, 24_180_163L, 65_212_377L)
-                PackageGroup.DEVTOOLS -> Footprint(32, 91_624_571L, 247_012_237L)
-            }
-            else -> null
-        }
+    private fun footprint(opt: LinuxRootfsCatalog.Option, group: PackageGroup): Footprint? = null
 
     /**
      * 这组软件还差多少没装。
@@ -2470,11 +2423,7 @@ class LinuxActivity : ThemedActivity() {
     private fun nodePresent(opt: LinuxRootfsCatalog.Option): Boolean {
         val root = env.rootfsDir(opt)
         // 位置与引擎层判就绪时查的一致：包管理器装的在 /usr/bin，官方预编译包解在 /opt/node
-        return if (opt.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE) {
-            File(root, "usr/bin/node").isFile || File(root, "bin/node").isFile
-        } else {
-            File(root, "opt/node/bin/node").isFile
-        }
+        return File(root, "opt/node/bin/node").isFile
     }
 
     /**
@@ -2623,7 +2572,7 @@ class LinuxActivity : ThemedActivity() {
         // 刷新都起一次容器核对，得不偿失。
         if (runCatching { bootstrapMarker(option).isFile }.getOrDefault(false)) return
         if (!bootstrapFilesPresent(option)) return
-        if (option.nodeStrategy != LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE && !nodePresent(option)) return
+        if (!nodePresent(option)) return
         if (!runCatching { env.isDeployed(option) }.getOrDefault(false)) return
         // ★必须逐个问包管理器，**不能**把「bash/curl 文件在」外推成「形态额外包
         //   也装过」（v1.7.17，真机 2026-11-20）。
@@ -2759,10 +2708,8 @@ class LinuxActivity : ThemedActivity() {
                 sub = opt.versionLabel.substringBefore(' ') + " \u00b7 " +
                     (if (opt.flavor == LinuxRootfsCatalog.Flavor.BASE) ""
                      else opt.flavor.label + " \u00b7 ") + mb(
-                    (when (val s = opt.source) {
-                        is LinuxRootfsCatalog.RootfsSource.Bundled -> s.compressedBytes
-                        is LinuxRootfsCatalog.RootfsSource.Remote -> s.compressedBytes
-                    }) + opt.flavor.extraDownloadBytes,
+                    (opt.source as LinuxRootfsCatalog.RootfsSource.Remote).compressedBytes +
+                        opt.flavor.extraDownloadBytes,
                 ),
                 badge = when {
                     key == activeKey && ready -> getString(R.string.linux_workbench_image_in_use)
@@ -3397,7 +3344,7 @@ class LinuxActivity : ThemedActivity() {
         private const val KEY_GUIDE_HIDDEN = "linux_guide_hidden"
 
         private val NODE_PACKAGES = listOf("nodejs")
-        private val DEVTOOLS_PACKAGES = listOf("nodejs", "git", "make", "gcc", "musl-dev")
+        private val DEVTOOLS_PACKAGES = listOf("build-essential", "git", "python3", "python3-pip")
 
         /** 基础软件装好的判据：与 LinuxEngineLauncher.readiness 查的那两个文件一致 */
         private val BOOTSTRAP_FILES = listOf("bin/bash", "usr/bin/curl")

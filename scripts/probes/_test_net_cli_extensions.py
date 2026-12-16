@@ -224,45 +224,17 @@ if os.path.isfile(APKIDX):
 else:
     print("  [SKIP] 缺 Alpine 索引事实表，跳过 F 组的索引核对")
 
-# ⚠️ 这里必须**分段**取，不能全文正则。Alpine 与 Ubuntu 两张表都含
-# `"python-yt-dlp" to listOf("yt-dlp")`，全文搜索时删掉其中一张表的那行，
-# 另一张仍会命中 → 断言假绿（反向验证 R16 实测就是这样没变红）。
-def _map_body(name):
-    pat = r"private val %s[^=]*=\s*mapOf\(([\s\S]*?)\n\s{4}\)" % name
-    m = re.search(pat, src_bridge)
-    return m.group(1) if m else ""
-
-BODY_ALPINE = _map_body("ALPINE_NAMES")
-BODY_UBUNTU = _map_body("UBUNTU_NAMES")
-ok("ALPINE_NAMES 表能分段取到", len(BODY_ALPINE) > 200, "%d 字符" % len(BODY_ALPINE))
-ok("UBUNTU_NAMES 表能分段取到", len(BODY_UBUNTU) > 200, "%d 字符" % len(BODY_UBUNTU))
-ok("Alpine 映射含 python-yt-dlp -> yt-dlp（仅 Alpine 段）",
-   re.search(r'"python-yt-dlp"\s*to\s*listOf\("yt-dlp"\)', BODY_ALPINE) is not None)
-ok("Ubuntu 映射含 python-yt-dlp -> yt-dlp（仅 Ubuntu 段）",
-   re.search(r'"python-yt-dlp"\s*to\s*listOf\("yt-dlp"\)', BODY_UBUNTU) is not None)
-# 反向自检：两段必须真的不同（否则上面的分段形同虚设）
-ok("两张映射表内容不同（分段有效）", BODY_ALPINE != BODY_UBUNTU)
-
-UBUNTU_MAP = {"fd": "fd-find", "poetry": "python3-poetry"}
-for s_name, d_name in UBUNTU_MAP.items():
-    ok("Ubuntu 映射含 %s -> %s" % (s_name, d_name),
-       re.search(r'"%s"\s*to\s*listOf\("%s"\)' % (re.escape(s_name), re.escape(d_name)),
-                 BODY_UBUNTU) is not None)
-# UNAVAILABLE 里每个 key 都必须被某条 catalog 条目真实用到（闲置表就是腐烂）
-for tbl, label in (("ALPINE_UNAVAILABLE", "Alpine"), ("UBUNTU_UNAVAILABLE", "Ubuntu")):
-    m = re.search(r"private val %s[^=]*=\s*mapOf\(([\s\S]*?)\n\s*\)" % tbl, src_bridge)
-    ok("%s 表能解析" % tbl, m is not None)
-    if m:
-        body = m.group(1)
-        keys = re.findall(r'^\s*"([a-z0-9\-\.\+]+)"\s*to\s', body, re.M)
-        ok("%s 表解析到 key" % tbl, len(keys) > 0, "keys=%s" % keys)
-        used = set()
-        for it in cat["items"]:
-            used |= set(it["packages"])
-            for v in it.get("versions", []):
-                used |= set(v.get("packages", []))
-        dangling = [k for k in keys if k not in used]
-        ok("%s 里没有闲置 key（每个都被某条目用到）" % tbl, not dangling, str(dangling))
+# Ubuntu 配方表（不再维护 Termux→Alpine/Ubuntu 映射表）
+RECIPES = os.path.join(ROOT, "app", "src", "main", "assets", "linux", "ubuntu-recipes.json")
+rdata = json.load(open(RECIPES, encoding="utf-8")) if os.path.isfile(RECIPES) else {}
+recipes = {r.get("id"): r for r in rdata.get("recipes", [])}
+def recipe_pkgs(eid):
+    return list(recipes.get(eid, {}).get("packages", []))
+ok("Ubuntu recipes loaded", len(recipes) >= 50, "%d recipes" % len(recipes))
+ok("media-tools 配方含 yt-dlp", "yt-dlp" in recipe_pkgs("media-tools"), str(recipe_pkgs("media-tools")))
+ok("cli-tools 配方含 fd-find", "fd-find" in recipe_pkgs("cli-tools"), str(recipe_pkgs("cli-tools")))
+ok("pip-packaging 配方含 python3-poetry", "python3-poetry" in recipe_pkgs("pip-packaging"), str(recipe_pkgs("pip-packaging")))
+ok("bridge reads recipes, no Alpine maps", "ubuntu-recipes.json" in src_bridge and "ALPINE_NAMES" not in src_bridge and "UBUNTU_NAMES" not in src_bridge)
 
 print("\n[G] bins 声明与 .deb 实际内容一致")
 BINS = os.path.join(ROOT, "scripts", "probes", "_data_termux_pkg_bins.txt")
@@ -302,8 +274,8 @@ ok("TRUE_ROOT_ONLY 与实际 rootOnly 条目一致",
    actual_root == sorted(TRUE_ROOT_ONLY), str(actual_root))
 ok("catalog 规模已超过 47 条（本批之前的数量）", len(cat["items"]) > 47,
    "now %d" % len(cat["items"]))
-ok("01 没有把 UNAVAILABLE 表关掉来蒙混过关",
-   "ALPINE_UNAVAILABLE" in src_bridge and "UBUNTU_UNAVAILABLE" in src_bridge)
+ok("01 配方文件与读取接线都在",
+   os.path.isfile(RECIPES) and "ubuntu-recipes.json" in src_bridge)
 
 print("\n" + "-" * 68)
 print("checks=%d failed=%d" % (checks[0], len(fails)))

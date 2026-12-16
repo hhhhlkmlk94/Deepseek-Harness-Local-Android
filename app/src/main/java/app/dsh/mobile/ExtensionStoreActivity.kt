@@ -559,9 +559,9 @@ class ExtensionStoreActivity : ThemedActivity() {
      */
     private fun versionInventory(ext: ExtensionManager.Extension): List<VersionPresence> =
         ExtensionVersionPlan.inventory(
-            defaultPackages = LinuxExtensionBridge.packagesOf(ext.packages, linuxFamily),
+            defaultPackages = LinuxExtensionBridge.packagesOf(ext, null, linuxFamily, this),
             versions = ext.versions.map { v ->
-                v.id to LinuxExtensionBridge.packagesOf(v.packages, linuxFamily)
+                v.id to LinuxExtensionBridge.packagesOf(ext, v.id, linuxFamily, this)
             },
             installed = linuxHave(),
         )
@@ -658,7 +658,7 @@ class ExtensionStoreActivity : ThemedActivity() {
         val selected = selectedVersion(ext)
         val linuxQueryFailed = linuxMode && linuxSnapshotError != null
         val linuxUnavailable = linuxMode && state != ExtensionManager.ExtState.ACTIVATED &&
-            LinuxExtensionBridge.unavailableReason(ext, linuxFamily, selected) != null
+            LinuxExtensionBridge.unavailableReason(ext, linuxFamily, selected, this) != null
         // linuxOnly entries have no Termux package (gcovr / lcov only exist in Alpine).
         val termuxUnavailable = !linuxMode && ext.linuxOnly
         val (stateLabel, dotColor) = when {
@@ -717,12 +717,12 @@ class ExtensionStoreActivity : ThemedActivity() {
             val have = linuxHave()
             val insPkgs = ExtensionVersionPlan.installed(versionInventory(ext), selectedVersion(ext))
                 ?.packages
-                ?: LinuxExtensionBridge.packagesOf(ext.packages, linuxFamily)
+                ?: LinuxExtensionBridge.packagesOf(ext, null, linuxFamily, this)
             insPkgs.firstNotNullOfOrNull { have[it] }?.let { " v$it" } ?: ""
         } else manager.installedVersion(ext.id)?.let { " v$it" } ?: ""
         // Partially available packages (Ubuntu's android-buildtools lacks aapt2/d8)
         // are flagged on the row too.
-        val partial = if (linuxMode) LinuxExtensionBridge.partialNote(ext, linuxFamily, selected) else null
+        val partial = if (linuxMode) LinuxExtensionBridge.partialNote(ext, linuxFamily, selected, this) else null
         // rootOnly entries install fine without root but cannot do their job.
         val needsRoot = ext.rootOnly && !rootAvailable
         refs.state.text = buildString {
@@ -1015,7 +1015,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                     setOnClickListener { view ->
                         val chip = view as Chip
                         chip.isChecked = true
-                        onPickVersion(ext, v.id, LinuxExtensionBridge.packagesOf(v.packages, linuxFamily))
+                        onPickVersion(ext, v.id, LinuxExtensionBridge.packagesOf(ext, v.id, linuxFamily, this@ExtensionStoreActivity))
                     }
                 }
                 refs.versions.addView(chip)
@@ -1026,7 +1026,7 @@ class ExtensionStoreActivity : ThemedActivity() {
         // state in place -- setChecked on an attached chip animates.
         ext.versions.forEachIndexed { index, v ->
             val chip = refs.versions.getChildAt(index) as? Chip ?: return@forEachIndexed
-            val pkgs = LinuxExtensionBridge.packagesOf(v.packages, linuxFamily)
+            val pkgs = LinuxExtensionBridge.packagesOf(ext, v.id, linuxFamily, this)
             val n = pkgs.count { have.containsKey(it) }
             val fully = pkgs.isNotEmpty() && n == pkgs.size
             val partially = n > 0 && !fully
@@ -1063,7 +1063,7 @@ class ExtensionStoreActivity : ThemedActivity() {
     private fun versionName(ext: ExtensionManager.Extension, versionId: String?): String {
         val v = versionId?.let { id -> ext.versions.firstOrNull { it.id == id } }
         val label = v?.label ?: getString(R.string.ext_version_default)
-        val pkgs = LinuxExtensionBridge.packagesOf(v?.packages ?: ext.packages, linuxFamily)
+        val pkgs = LinuxExtensionBridge.packagesOf(ext, v?.id, linuxFamily, this)
         return label + " (" + pkgs.joinToString(" ") + ")"
     }
 
@@ -1147,7 +1147,7 @@ class ExtensionStoreActivity : ThemedActivity() {
      */
     private fun linuxInstall(ext: ExtensionManager.Extension) {
         val ver = selectedVersion(ext)
-        LinuxExtensionBridge.unavailableReason(ext, linuxFamily, ver)?.let { reason ->
+        LinuxExtensionBridge.unavailableReason(ext, linuxFamily, ver, this)?.let { reason ->
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(ext.name)
                 .setMessage(getString(R.string.ext_linux_unavailable, reason))
@@ -1155,7 +1155,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                 .show()
             return
         }
-        val pkgs = LinuxExtensionBridge.resolvePackages(ext, ver, linuxFamily)
+        val pkgs = LinuxExtensionBridge.resolvePackages(ext, ver, linuxFamily, this)
         if (pkgs.isNullOrEmpty()) {
             alert(ext.name, getString(R.string.ext_unknown_error))
             return
@@ -1178,7 +1178,7 @@ class ExtensionStoreActivity : ThemedActivity() {
         }
         // Partially available entries are not greyed out, but what is missing must be
         // stated before installing.
-        LinuxExtensionBridge.partialNote(ext, linuxFamily, ver)?.let { missing ->
+        LinuxExtensionBridge.partialNote(ext, linuxFamily, ver, this)?.let { missing ->
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(ext.name)
                 .setMessage(getString(R.string.ext_linux_partial_note, missing))
@@ -1278,8 +1278,8 @@ class ExtensionStoreActivity : ThemedActivity() {
         // result, not a failure); resolvePackages(null) resolves back to the default
         // set, so null must not be treated as "not found".
         val target = versionId ?: installedPresence(ext)?.versionId
-        val pkgs = LinuxExtensionBridge.resolvePackages(ext, target, linuxFamily)
-            ?: LinuxExtensionBridge.packagesOf(ext.packages, linuxFamily)
+        val pkgs = LinuxExtensionBridge.resolvePackages(ext, target, linuxFamily, this)
+            ?: LinuxExtensionBridge.packagesOf(ext, null, linuxFamily, this)
         if (pkgs.isEmpty()) return
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.ext_uninstall_title, ext.name))
@@ -1464,7 +1464,7 @@ class ExtensionStoreActivity : ThemedActivity() {
         val missingBins = runCatching {
             LinuxExtensionBridge.probeMissingBins(this, catalog, target.family, snap.packages, target)
         }.getOrDefault(emptyMap())
-        return LinuxExtensionBridge.health(catalog, target.family, snap.packages, missingBins)
+        return LinuxExtensionBridge.health(catalog, target.family, snap.packages, missingBins, this)
     }
 
     private fun linuxHealthReason(h: LinuxExtensionBridge.LinuxHealth): String = buildString {
@@ -1540,15 +1540,15 @@ class ExtensionStoreActivity : ThemedActivity() {
                     val family = option.family
                     val installable = missing.filter { ext ->
                         val ver = selectedVersion(ext)
-                        LinuxExtensionBridge.unavailableReason(ext, family, ver) == null &&
-                            LinuxExtensionBridge.resolvePackages(ext, ver, family)?.isNotEmpty() == true
+                        LinuxExtensionBridge.unavailableReason(ext, family, ver, this) == null &&
+                            LinuxExtensionBridge.resolvePackages(ext, ver, family, this)?.isNotEmpty() == true
                     }
                     if (installable.isEmpty()) {
                         alert(getString(R.string.ext_install_all_title), getString(R.string.ext_install_all_none))
                         return@setPositiveButton
                     }
                     val pkgs = installable.flatMap { ext ->
-                        LinuxExtensionBridge.resolvePackages(ext, selectedVersion(ext), family).orEmpty()
+                        LinuxExtensionBridge.resolvePackages(ext, selectedVersion(ext), family, this).orEmpty()
                     }.distinct()
                     val tokens = LinkedHashMap<String, String>()
                     for (ext in installable) {
@@ -1633,7 +1633,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                     val wanted = if (h.entry == EntryState.PARTIAL && h.missingPackages.isNotEmpty()) {
                         h.missingPackages
                     } else {
-                        LinuxExtensionBridge.resolvePackages(h.ext, ver, repairFamily).orEmpty()
+                        LinuxExtensionBridge.resolvePackages(h.ext, ver, repairFamily, this).orEmpty()
                     }
                     if (wanted.isNotEmpty()) {
                         pkgs += wanted
@@ -1764,7 +1764,8 @@ class ExtensionStoreActivity : ThemedActivity() {
                             ext,
                             installPresence?.versionId ?: if (installPresence == null) selectedVersion(ext) else null,
                             linuxFamily,
-                        ) ?: LinuxExtensionBridge.packagesOf(ext.packages, linuxFamily)).joinToString(" + "))
+                            this,
+                        ) ?: LinuxExtensionBridge.packagesOf(ext, null, linuxFamily, this)).joinToString(" + "))
                 else getString(R.string.ext_reinstall_msg, ext.name, ext.packages.joinToString(" + "))
             )
             .setPositiveButton(getString(R.string.ext_dialog_reinstall)) { _, _ ->

@@ -712,6 +712,8 @@ object AgentBridge {
         "POST /dev/linux/switch" to Route("POST") { c, _, b -> app.dsh.mobile.engine.cap.LinuxCap.switch(c, b) },
         "POST /dev/linux/deploy" to Route("POST") { c, _, b -> app.dsh.mobile.engine.cap.LinuxCap.deploy(c, b) },
         "POST /dev/linux/exec" to Route("POST") { c, _, b -> app.dsh.mobile.engine.cap.LinuxCap.exec(c, b) },
+        "GET /dev/linux/qemu-amd64" to Route("GET") { c, _, _ -> app.dsh.mobile.engine.cap.LinuxCap.qemuAmd64Status(c) },
+        "POST /dev/linux/qemu-amd64/install" to Route("POST") { c, _, b -> app.dsh.mobile.engine.cap.LinuxCap.qemuAmd64Install(c, b) },
         // 任务化执行（同受 cap.linux 门控）。exec 的硬上限是 120 秒且要返全量输出，
         // 编译这种跑几分钟、输出几百 KB 的活走不通，所以单独一层「提交 → 轮询 → 取产物」。
         "POST /dev/jobs" to Route("POST") { c, _, b -> app.dsh.mobile.engine.cap.JobsCap.submit(c, b) },
@@ -1123,7 +1125,7 @@ object AgentBridge {
                 val missingBins = LinuxExtensionBridge.probeMissingBins(
                     ctx, catalog, family, snap.packages, option,
                 )
-                for (h in LinuxExtensionBridge.health(catalog, family, snap.packages, missingBins)) {
+                for (h in LinuxExtensionBridge.health(catalog, family, snap.packages, missingBins, ctx)) {
                     val reason = when {
                         h.ok -> "Healthy"
                         h.entry == EntryState.PARTIAL ->
@@ -1869,7 +1871,7 @@ object AgentBridge {
                 }
                 // 可用性：Linux 模式看发行版仓库有没有这些包；原生模式看条目是否 linuxOnly
                 val note = if (linuxMode) {
-                    LinuxExtensionBridge.unavailableReason(e, family)
+                    LinuxExtensionBridge.unavailableReason(e, family, null, ctx)
                 } else if (e.linuxOnly) {
                     "only available in Linux container mode (its packages do not exist in the Termux repository)"
                 } else null
@@ -2298,7 +2300,7 @@ document.getElementById('api').textContent = checks.map(function(c){
                     .put("versions", org.json.JSONArray(ext.versions.map { it.id }))
                     .toString()
             }
-            LinuxExtensionBridge.unavailableReason(ext, family, version)?.let {
+            LinuxExtensionBridge.unavailableReason(ext, family, version, ctx)?.let {
                 return 409 to JSONObject()
                     .put("ok", false)
                     .put("error", "unavailable in ${LinuxExtensionBridge.label(family)}: $it")
@@ -2308,7 +2310,7 @@ document.getElementById('api').textContent = checks.map(function(c){
                     .toString()
             }
             val pkgs = runCatching {
-                LinuxExtensionBridge.resolvePackages(ext, version, family)
+                LinuxExtensionBridge.resolvePackages(ext, version, family, ctx)
             }.getOrNull().orEmpty()
             if (pkgs.isEmpty()) {
                 return 409 to """{"ok":false,"error":"entry maps to no packages in this distro"}"""
