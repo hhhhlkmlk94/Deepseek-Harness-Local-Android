@@ -96,8 +96,21 @@ check("S3c partial 不可写时中止安装（不带着坏目录往下跑）",
 check("S9 装包前自愈「dpkg 上次被打断」",
       "dpkg --configure -a (recover interrupted install)" in env_mgr and
       '"var/lib/dpkg/updates"' in env_mgr)
-check("S9b 自愈只在上游有 journal 条目时才跑",
-      "updates.listFiles()?.any { it.isFile }" in env_mgr)
+check("S9b 自愈覆盖 journal 与 status 里的半完成包",
+      "updates.listFiles()?.any { it.isFile }" in env_mgr
+      and "dpkgHasPendingPackages(root)" in env_mgr
+      and "DpkgState.hasPending(lines)" in env_mgr)
+check("S10 每次下载前清空 apt archives 的旧 .deb",
+      "fun resetAptArchives(" in env_mgr
+      and 'f.name.endsWith(".deb")' in env_mgr
+      and "reset apt archives" in env_mgr
+      and env_mgr.index("val archivesOk = resetAptArchives(option)")
+          < env_mgr.index('"apt-get -d install"', env_mgr.index("val archivesOk = resetAptArchives(option)")))
+check("S10b 旧 deb 清理失败时中止，不带毒继续装包",
+      "apt archives still contain stale .deb files; aborting install" in env_mgr)
+check("S10c dpkg 状态解析可单测",
+      os.path.isfile(os.path.join(ENGINE, "DpkgState.kt"))
+      and "DpkgState.hasPending" in env_mgr)
 check("S4 remove 也关 sandbox", '"APT::Sandbox::User="' in pkg_mgr)
 
 # 6b) root/CHROOT 身份写过的树：交叉身份写入留下 root:root 0700 + 裸 s0，

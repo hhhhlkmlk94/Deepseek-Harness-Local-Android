@@ -1484,6 +1484,55 @@ class LinuxEnvironmentManager(private val ctx: Context) {
     }
 
     /**
+     * 清掉 apt 下载缓存里的 .deb 与 partial 残片。
+     *
+     * 失败恢复的关键：安装脚本把 apt archives 目录里的全部 .deb 交给
+     * `dpkg -i`。若上一次安装留下的坏包还在缓存里，下一次装别的
+     * 包时它也会被重新交给 dpkg，错误就会从一次失败扩散成整个会话都
+     * 失败（修复也走同一条链）。每次下载前清空缓存，保证 dpkg 只看到
+     * 本次 apt-get -d 解析出来的闭包。
+     */
+    private fun resetAptArchives(option: LinuxRootfsCatalog.Option): Boolean {
+        val root = rootfsDir(option)
+        val dir = File(root, "var/cache/apt/archives")
+        val partial = File(dir, "partial")
+        fun purge(): Boolean {
+            if (dir.exists() && !dir.isDirectory) return false
+            if (partial.exists() && !partial.isDirectory) return false
+            if (!dir.exists() && !dir.mkdirs()) return false
+            if (!partial.exists() && !partial.mkdirs()) return false
+            var ok = true
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(".deb") && !f.delete()) ok = false
+            }
+            partial.listFiles()?.forEach { f ->
+                if (f.isFile && !f.delete()) ok = false
+            }
+            return ok && dir.listFiles()?.none { it.isFile && it.name.endsWith(".deb") } == true
+        }
+        if (purge()) return true
+        // 与 lists/partial 一样：root/CHROOT 身份写过的树可能归 root 所有，
+        // 走特权通道交还属主后再试一次。失败仍返回 false，由调用方中止。
+        runCatching { Privilege.normalizeOwnership(ctx, dir) }
+        return purge()
+    }
+
+    /**
+     * dpkg 状态库里是否还有半安装/半配置/待触发包。
+     *
+     * 只看 `/var/lib/dpkg/updates` 的 journal 不够：某些失败路径结束后
+     * journal 已清空，但 status 里仍留着 `half-configured` / `unpacked`。
+     * 那种状态不先 configure，后续 apt/dpkg 会持续失败。
+     */
+    private fun dpkgHasPendingPackages(root: File): Boolean {
+        val status = File(root, "var/lib/dpkg/status")
+        if (!status.isFile) return false
+        return runCatching {
+            status.useLines { lines -> DpkgState.hasPending(lines) }
+        }.getOrDefault(false)
+    }
+
+    /**
      * 把 `/var/lib/apt/lists/partial` 重置成「App uid 可写」。
      *
      * ## 为什么单独成一个函数
@@ -1619,6 +1668,14 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             Log.w(TAG, "apt lists/partial still not writable; aborting install")
             return AptResult(false, sb.toString())
         }
+        // ⓪-1b 清掉上一次失败留下的 deb，避免它被本次的 dpkg -i 再次安装。
+        // 这是「一个包失败后，后面装什么都报错」的根因之一。
+        val archivesOk = resetAptArchives(option)
+        sb.append("$ reset apt archives\n[ok=").append(archivesOk).append("]\n")
+        if (!archivesOk) {
+            Log.w(TAG, "apt archives still contain stale .deb files; aborting install")
+            return AptResult(false, sb.toString())
+        }
 
         // ⓪-2 ★先收拾「上一次装到一半」的 dpkg 状态。
         //
@@ -1632,10 +1689,17 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         // 判据用 updates 目录里有没有条目（dpkg 自己就是这么判的），
         // 有才跑，避免每次装包都白跑一遍 configure（Alpine 侧没有这回事）。
         runCatching {
-            val updates = File(rootfsDir(option), "var/lib/dpkg/updates")
-            val pending = updates.listFiles()?.any { it.isFile } == true
+            val root = rootfsDir(option)
+            val updates = File(root, "var/lib/dpkg/updates")
+            val journalPending = updates.listFiles()?.any { it.isFile } == true
+            val statusPending = dpkgHasPendingPackages(root)
+            val pending = journalPending || statusPending
             if (pending) {
-                Log.w(TAG, "dpkg left pending journal entries; running --configure -a")
+                Log.w(
+                    TAG,
+                    "dpkg left pending state (journal=$journalPending status=$statusPending); " +
+                        "running --configure -a",
+                )
                 step(
                     "dpkg --configure -a (recover interrupted install)",
                     "/usr/bin/dpkg",
