@@ -181,9 +181,9 @@ ok("C4 clearActive 用同一个 edit() 提交（原子）",
 ok("C5 清之前先比对「删的是不是当前激活的」",
    "LinuxRootfsCatalog.active(" in DEL,
    "无条件清会把用户正在用的另一个发行版的选择也抹掉")
-ok("C6 clearActive 之后 active() 有回退分支",
-   "options.firstOrNull { LinuxEnvironmentManager.get(ctx).isDeployed(it) }" in CAT,
-   "没有回退，清空 key 后会直接落到 defaultOption，用户装着的镜像被无视")
+ok("C6 clearActive 之后 active() 仍回退到唯一 Ubuntu",
+   "fun active(ctx: Context)" in CAT and "return defaultOption" in CAT,
+   "清空 key 后回到 defaultOption；当前只有 Ubuntu")
 
 print()
 print("== D. 删除路径安全 ==")

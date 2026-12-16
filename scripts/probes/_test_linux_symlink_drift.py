@@ -85,8 +85,8 @@ check("L4b apt path heals before ① apt-get update",
       and apt_body.index("healLinksIfDrifted") < apt_body.index("apt-get update"))
 check("L4c bootstrap heals before writing marker",
       envmgr.index("healLinksIfDrifted") < envmgr.index("val mark = File(root, BOOTSTRAP_MARKER"))
-check("L4d bootstrap heal gated to APT (apk has no status-old dereference problem)",
-      "option.pkgManager == LinuxRootfsCatalog.PackageManager.APT" in envmgr.split("bootstrap symlink heal")[0][-600:])
+check("L4d bootstrap heal is unconditional in Ubuntu-only",
+      "PackageManager.APK" not in envmgr and "healLinksIfDrifted" in envmgr)
 
 # L5: 删除镜像时的特权兜底（同一根因的另一面：root 属主 + 裸 s0 → App 删不掉）
 activity = read(SRC / "LinuxActivity.kt")
