@@ -12,8 +12,8 @@ cat_src = io.open(os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/engine/Li
 spl = io.open(os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/ui/SplashController.kt"), encoding="utf-8").read()
 
 check("Family 有 libc 属性", "val libc: String" in cat_src)
-check("Ubuntu 判为 glibc", "UBUNTU -> \"glibc\"" in cat_src)
-check("其余判为 musl", "else -> \"musl\"" in cat_src)
+check("Ubuntu 判为 glibc", 'val libc: String get() = "glibc"' in cat_src or "UBUNTU -> \"glibc\"" in cat_src)
+check("只剩 Ubuntu，无 musl 发行版分支", 'else -> "musl"' not in cat_src and "ALPINE" not in cat_src)
 check("启动页读 active().family.libc",
       "LinuxRootfsCatalog.active(activity).family.libc" in spl,
       "不读它就会一直显示写死的 musl")
