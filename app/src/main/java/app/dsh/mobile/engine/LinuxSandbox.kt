@@ -47,8 +47,8 @@ import java.io.File
  *    实测症状是 `uname: not found` —— 看着像 busybox 缺失，实际全是 PATH 问题。
  */
 enum class Sandbox {
-    /** 免 root：cBPF + SIGSYS 路径翻译（[dsh_alpine](https://github.com/Soodok/dsh-linux-runtime)） */
-    SECCOMP,
+    /** 免 root：Cortex v1.28.0 的 LD_PRELOAD glibc hook 路径映射 */
+    CORTEX,
 
     /** 需 root：内核原生 `chroot(2)`，无信号开销 */
     CHROOT,
@@ -91,14 +91,14 @@ enum class Sandbox {
             ctx: Context,
             probeSu: () -> Boolean = { suAvailable() },
         ): Sandbox {
-            if (!isChrootPreferred(ctx)) return SECCOMP
+            if (!isChrootPreferred(ctx)) return CORTEX
             val ok = runCatching { probeSu() }.getOrDefault(false)
             if (!ok) {
                 // ★绝不静默假装用了 root —— 用户开了开关却跑 seccomp，
                 //   必须能在日志里看到，否则「为什么没变快」无从排查。
-                Log.w(TAG, "chroot preferred but su unavailable — using seccomp sandbox")
+                Log.w(TAG, "chroot preferred but su unavailable — using Cortex runtime")
                 Log.w(TAG, "  su diag: ${diagnoseSu()}")
-                return SECCOMP
+                return CORTEX
             }
             Log.i(TAG, "chroot preferred and su available — using chroot sandbox")
             return CHROOT

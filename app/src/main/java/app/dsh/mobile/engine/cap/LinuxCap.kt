@@ -117,7 +117,7 @@ object LinuxCap {
         val body = JSONObject()
             .put("ok", true)
             .put("engine_mode", if (EngineModeSelector.isLinuxEnabled(ctx)) "linux" else "native")
-            .put("sandbox", if (app.dsh.mobile.engine.Sandbox.isChrootPreferred(ctx)) "chroot" else "seccomp")
+            .put("sandbox", if (app.dsh.mobile.engine.Sandbox.isChrootPreferred(ctx)) "chroot" else "cortex")
             .put("family", opt.family.id)
             .put("flavor", opt.flavor.id)
             .put("display_name", "${opt.displayName} ${opt.versionLabel}")

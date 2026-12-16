@@ -67,7 +67,7 @@ def main():
 
     print("\n[A] 两种策略都存在且是 enum")
     ok(re.search(r"enum\s+class\s+Sandbox", sb_code) is not None, "A1 Sandbox 是 enum class")
-    ok(re.search(r"\bSECCOMP\b", sb_code) is not None, "A2 有 SECCOMP")
+    ok(re.search(r"\bCORTEX\b", sb_code) is not None, "A2 有 CORTEX（无 root 默认运行时）")
     ok(re.search(r"\bCHROOT\b", sb_code) is not None, "A3 有 CHROOT")
 
     print("\n[B] 开关默认关闭 + 绝不静默假装 root")
@@ -79,10 +79,10 @@ def main():
     # 关掉开关时直接 SECCOMP，不做 su 探测（否则无 root 用户每次启动都吃探测成本）
     ok(
         re.search(
-            r"if\s*\(\s*!\s*isChrootPreferred\(ctx\)\s*\)\s*return\s+SECCOMP", sb_code
+            r"if\s*\(\s*!\s*isChrootPreferred\(ctx\)\s*\)\s*return\s+CORTEX", sb_code
         )
         is not None,
-        "B2 未开开关时短路返回 SECCOMP（不探测 su）",
+        "B2 未开开关时短路返回 CORTEX（不探测 su）",
     )
     # su 不可用时必须落回 SECCOMP 并且有日志
     ok(
@@ -177,8 +177,8 @@ def main():
         "F3 chroot argv 为 null 时有兜底分支",
     )
     ok(
-        "falling back to seccomp" in runner_code,
-        "F4 兜底时打日志说明退回 seccomp",
+        "falling back to Cortex runtime" in runner_code,
+        "F4 兜底时打日志说明退回 Cortex",
     )
     # 兜底分支里必须真的构造 seccomp argv
     ok(
@@ -186,7 +186,7 @@ def main():
             r"if\s*\(\s*built\s*==\s*null\s*\)\s*\{[^}]*linuxContainerArgv", runner_code, re.S
         )
         is not None,
-        "F5 兜底分支真的构造 seccomp argv（不是空转）",
+        "F5 兜底分支真的构造 Cortex argv（不是空转）",
     )
 
     print("\n[G] 契约差异（chroot 不传 interp）")
@@ -204,7 +204,7 @@ def main():
         re.search(r"fun linuxContainerArgv\([^)]*interp: String", read(
             os.path.join(SRC, "EngineConfig.kt")
         )) is not None,
-        "G2 seccomp 版 linuxContainerArgv 仍显式传 interp",
+        "G2 Cortex 版 linuxContainerArgv 仍显式传 interp",
     )
 
     print("\n[H] 文档化实测数据（防止后人对数字失忆）")

@@ -79,7 +79,7 @@ object LinuxRootfsCatalog {
         val flavor: Flavor = Flavor.BASE,
     )
 
-    fun availableOnThisAbi(@Suppress("UNUSED_PARAMETER") flavor: Flavor): Boolean = true
+    fun availableOnThisAbi(@Suppress("UNUSED_PARAMETER") flavor: Flavor): Boolean = IS_ARM64
 
     /** Node 官方预编译 tarball（glibc；架构随设备） */
     data class NodeTarball(
@@ -241,7 +241,21 @@ object LinuxRootfsCatalog {
 
     val APT_CONF: List<String> = listOf(
         "Acquire::ForceIPv4 \"true\";",
+        // APT's own seccomp filter is stacked on Android's app filter and kills
+        // its http/https/gpgv methods under Cortex.  Keep the sandbox user
+        // disabled (dpkg still needs --force-not-root) and let Cortex's hook
+        // provide the uid/chown emulation.  GPG signature checks stay enforced.
+        "APT::Sandbox::User \"root\";",
+        "APT::Sandbox::Seccomp \"false\";",
+        "Acquire::AllowInsecureRepositories \"false\";",
+        "Acquire::AllowDowngradeToInsecureRepositories \"false\";",
+        "APT::Get::AllowUnauthenticated \"false\";",
+        "Acquire::Languages \"none\";",
+        "Acquire::GzipIndexes \"true\";",
         "DPkg::Options {\"--force-not-root\";};",
+        "DPkg::Options {\"--force-confdef\";};",
+        "DPkg::Options {\"--force-confold\";};",
+        "DPkg::Options {\"--force-unsafe-io\";};",
     )
 
     /**

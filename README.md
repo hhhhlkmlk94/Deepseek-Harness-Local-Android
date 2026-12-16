@@ -97,49 +97,25 @@
 
 这是当前唯一还有正收益的启动优化项，已进入产线。
 
-### 路线 B：Linux 容器 —— 端到端中位 **1.33 秒**，容器层只占 **0.8%**
+### 路线 B：Linux Workspace —— Cortex v1.28.0 根免劳动态链接器运行时
 
-这是最反直觉的一条数据。
+Linux Workspace 不再使用自研的 seccomp/SIGSYS `dsh_alpine` 加载器，而是采用
+Cortex Terminal v1.28.0（Apache-2.0）的 `LD_PRELOAD` glibc hook 运行时。整套固定
+在 Ubuntu 24.04（glibc 2.39）与 arm64；Android 端 `targetSdk` 保持 28。
 
-在自研容器 `dsh_alpine` 里，**跑一条命令只要 2.4 ms**；「从零 → 进 Linux → 引擎就绪」的端到端耗时**中位数为 1.33 秒**。
+- **免 root、无 ptrace、无 PRoot、无虚拟机**：普通 App 进程直接调用 Ubuntu 的
+  `ld.so`，由 `libcortex-hook.so` 把 `/usr`、`/etc` 等路径映射到 App 私有 rootfs，
+  并补上 Android 禁用的系统调用语义。
+- **/data、/storage、/sdcard、/system 等宿主路径原样透传**；DSH 需要的
+  `/eng`、`/ws`、`/dsh` 则落成 rootfs 内指向宿主目录的符号链接。
+- **glibc 在加载前修补**：`set_robust_list`、`clone3`、`rseq` 的调用点会先处理，
+  并用 apt pin 阻止 libc 被 stock 包覆盖；`libc6-dev` 等开发包由随包 overlay
+  注册到 dpkg，`build-essential` 一类 `-dev` 包因此仍可安装。
+- **同一份引擎代码**仍通过 `/eng` 使用，Linux Workspace 只在 arm64 设备开放。
 
-拆开看这 1.33 秒花在哪：
-
-| 环节 | 占端到端耗时 |
-|---|---|
-| **容器层本身**（路径翻译 + SIGSYS 处理 + ELF 加载） | **0.8%** |
-| 引擎插件加载（Node 侧） | **96%** |
-
-**结论：容器这层几乎不花时间。** 换任何 OS 级方案，瓶颈都在 Node 加载插件所占的那 96%，不在容器——而那 96% 恰恰是唯一无法绕过、也不该绕过的部分。
-
-同一台设备（OPPO PLZ110 / Android 16 / 内核 6.12.38）横向对照：
-
-| 方案 | 进 Linux 跑一条命令 |
-|---|---|
-| **我们的 `dsh_alpine`** | **2.4 ms** |
-| 真 chroot（需 root） | 1.6 ms |
-| `proot`（免 root） | **19 ~ 33 ms** |
-
-我们只比需要 root 的真 `chroot` 慢**约 1 ms**（就是路径翻译与信号处理的成本），但**比 `proot` 快 8 ~ 14 倍**。
-
-内存表现同样干净——跑引擎时与真 `chroot` 几乎等同（容器 180~186 MB vs 真 `chroot` 181~187 MB），容器 loader 自身 RSS 仅 **1.8 MB**。文件 IO 比 `proot` 快约 **30 倍**，syscall 快 **2.7 倍**。
-
-> 换句话说：我们不是「在慢的基础上做优化」，而是**把容器这一层做到了接近零开销**。免 root，却有 root 级的性能。
-
-### 起点为什么能这么快（六条硬约束）
-
-| 决策 | 换来了什么 |
-|---|---|
-| **bionic 原生运行时**，不走 glibc、不套容器 | 省掉用户态翻译，省掉 rootfs 解压与挂载 |
-| **容器用 seccomp + SIGSYS，不用 ptrace** | 省掉 `proot` 的全量 syscall 拦截与用户态模拟 |
-| **编译缓存落盘**（两条路径都注入刷盘器） | 复用 JS 编译产物，再省约 1.1 秒 / 24.5% |
-| 运行时**预置进 APK**（130.8 MB → 解压 418.1 MB / 15292 个文件） | 首启不用下载，装完即用，断网也能启动 |
-| `targetSdk = 28`（sideload 策略） | 豁免 Android 10+ 的 W^X，可直接 `execve` 私有目录二进制 |
-| **CI 收集 + SONAME 去重 + SHA 校验**，全部 `.so` **16 KB 页对齐** | 产物可复现；Android 15+ 的 16 KB 页内核直接可用 |
-
-另有一条：前端注入 **polyfill**，把 WebView 门槛从 Chrome 126 **拉回 85**——国产 ROM 常见的 96 实测可用。
-
-> 门槛分两笔账，别混：**JS 侧**（语法 + API）确实是 85，构建期用 esbuild 把 `static {}` 转译掉、再补 20 项现代 API（共 22 处安装：按 API 名去重 20 项，其中 `groupBy` 分挂 `Object` 与 `Map` 两处、`any`/`timeout`/`abort`/`throwIfAborted` 亦同名分挂），`MIN_CHROME = 85` 就是按它定的；**CSS 侧**做不到 85 —— 上游样式表用了 `:has()`（105）、`color-mix()`（111）、`anchor()` + `position-try`（125），在 85–124 上是**静默降级**（不报错、不白屏，但部分样式与弹层定位失效，例如 `anchor()` 缺失时弹出面板会落到视口顶部）。抬门槛会砍掉一大批现役设备，所以选择留在 85 并用客户端插件兜底已知的定位缺口，详见「边界」。
+旧加载器的进程数、热启动耗时和 syscall 基准属于已删除实现，不再作为当前运行时
+的性能结论。Linux Workspace 仍不是安全沙箱：它提供发行版兼容性与完整的 Ubuntu
+用户态，不隔离不可信代码。
 
 ---
 
@@ -189,7 +165,7 @@
 |---|---|
 | 常规 Node / Python / Go / Rust / C 工具链 | **原生 bionic**（2.3 秒启动，本地工具链直接可用） |
 | 只发布 glibc 构建的预编译 CLI | **Linux 容器**（Ubuntu rootfs，`apt` 装依赖） |
-| 需要 `apk add` / `apt install` 装任意系统软件 | **Linux 容器**（Alpine 或 Ubuntu） |
+| 需要 `apt install` 装任意系统软件 | **Linux Workspace**（Ubuntu 24.04） |
 | 需要 jemalloc / libnuma 这类 glibc 专有库 | **Linux 容器**（glibc 2.39 完整用户态） |
 
 **两条路线共用同一套引擎代码、同一个 `$DSH_HOME`、同一份工作区。** 切换路线不需要重装、不需要重新配置、不需要第二个 App。
@@ -198,26 +174,19 @@
 
 ### 需要 glibc 时：Linux Workspace
 
-**可选加装，默认关闭。** 这是一套**自研的免 root 用户态容器**：
+**可选加装，默认关闭。** 运行时是 Cortex v1.28.0 的免 root `LD_PRELOAD` glibc
+hook，rootfs 为 Ubuntu 24.04 base（glibc 2.39 / apt），目前只支持 arm64。
 
 | 特性 | 实现方式 |
 |---|---|
-| 不依赖 `ptrace` | seccomp BPF 捕获指定 syscall + `SIGSYS` handler |
-| 不依赖 user namespace | 固定基址 `0x2000000000`、`ET_EXEC` 非 PIE、自写 ELF loader |
-| 不依赖 `chroot` | 用户态路径翻译，`/proc` `/sys` `/dev` 宿主透传 |
-| 不要求 Root | 全程在 App 沙箱内运行 |
-| 双向端口映射 | seccomp 同时改写 guest 与 host 侧端口 |
+| 不依赖 `ptrace` / PRoot / 虚拟机 | 预加载 `libcortex-hook.so`，路径映射与 syscall 兼容在进程内完成 |
+| 不依赖 `chroot` / user namespace | `ld.so` 显式启动，宿主路径与 rootfs 路径按规则映射 |
+| 不要求 Root | 全程在 App 私有目录和 App 沙箱内运行 |
+| 宿主路径 | `/data` `/storage` `/sdcard` `/system` 等透传；`/eng` `/ws` `/dsh` 用 rootfs 符号链接 |
+| 包管理 | Ubuntu `apt` / `dpkg`，glibc 被 pin 在已修补版本 |
 
-首次启动时，容器通过 `self-reexec` 完成 guest 用户态接管，之后运行的就是一个正常的 Linux 进程树。
-
-两套 rootfs 任选：
-
-| 发行版 | libc | 包管理器 | 来源 | 压缩 | 解压 |
-|---|---|---|---:|---:|---:|
-| **Alpine 3.22** | musl | `apk` | **APK 内置，离线可用** | 3,979,016 B | 8,510,313 B |
-| **Ubuntu 24.04 base** | glibc 2.39 | `apt` | 首次联网下载 | 29,936,675 B | 100,784,109 B |
-
-实测：容器启动 **31 ms**；Ubuntu 冷启 **2.6 ~ 4.2 秒**；Alpine 冷启 **0.1 秒级**。Ubuntu 比 Alpine 慢一个量级，是由发行版自身开销（glibc + init 脚本链）决定的，不是加载器缺陷。
+首次使用会下载并解包 Ubuntu base；`apt install`、`dpkg` 与 C/C++ 开发包通过同一套
+rootfs 使用。Cortex 的终端、桌面、SSH、root/chroot 和更新器组件没有并入 DSH。
 
 **注意**：这不是安全沙箱。它保证兼容性和性能，**不隔离不可信代码**。
 
@@ -320,7 +289,7 @@ dev raw                # 真实路由表（可核对目录是否漂移）
 | 编译缓存加速 | 无 | 无 | 无 | **有（约 24.5%）** |
 | 手机端编译 C / C++ | 通常不做 | 有 | 有 | **有** |
 | 手机端编译 Java / APK | 通常不做 | 部分 | 部分 | **有（JDK 17 + gradle + aapt2 + apksigner）** |
-| glibc 兼容 | 无 | 是 | 是 | **容器可选（Alpine + Ubuntu 双 rootfs）** |
+| glibc 兼容 | 无 | 是 | 是 | **Linux Workspace 可选（Ubuntu 24.04）** |
 | 手机能力接入 Agent | 以界面为主 | 需自己写 | 需自己写 | **176 路由 / 42 目录 / 21 开关** |
 | Root 级能力 | 无 | 需外挂 | 需外挂 | **19 个子命令 + 四道自律** |
 | 装完即用 | 是 | 否 | 否 | **是** |
@@ -525,7 +494,7 @@ adb shell getprop ro.product.cpu.abi
 
 ### 5. 想用 Linux 容器
 
-设置里切到 Linux 模式，首次会部署 Alpine（内置，离线）或 Ubuntu（需下载约 30 MB）。两条路径共用同一份工作区与配置。
+设置里切到 Linux 模式，首次会下载并部署 Ubuntu 24.04（约 30 MB）。Linux 与原生模式共用同一份工作区与配置。
 
 ---
 
@@ -596,15 +565,15 @@ Windows Git Bash 用 `gradle.bat` 替代 `./gradlew`。
 
 **需要 Root 吗？** 不需要。普通模式已经能跑引擎、编译、读文件、用多数常规能力；Root 只是把系统级那一层也打开。
 
-**Linux Workspace 需要 Root 吗？** 不需要。它用 seccomp 在 App 沙箱内加载 rootfs，不依赖 Root / `ptrace` / user namespace / `chroot`。
+**Linux Workspace 需要 Root 吗？** 不需要。它使用 Cortex v1.28.0 的 `LD_PRELOAD` glibc hook 在 App 沙箱内运行 Ubuntu 24.04，不依赖 Root / `ptrace` / PRoot / 虚拟机 / `chroot`。
 
 **真的能在手机上编 APK 吗？** 能。OpenJDK 17 + gradle + aapt2 + apksigner + d8 全套，装 `android-buildtools` 扩展即可（其中的 gradle 启动脚本我们已按 issue #86 修好）。
 
 **完整包 161 MB 装了什么？** 整套 bionic Node 运行时——解压后 418.1 MB、15292 个文件。简单包只带清单，首启下载同一个 zip。
 
-**为什么不走 `proot`？** 它多了一层用户态翻译，还要解压 rootfs，直接吃掉启动速度。我们用 seccomp 做同样的事，省掉 `ptrace` 那一层：只比需要 root 的真 `chroot` 慢约 1 ms，比 `proot` 快 8~14 倍。
+**为什么不走 `proot`？** Linux Workspace 用预加载库和 Ubuntu 自己的 `ld.so` 完成路径映射，不跟踪每一次系统调用；Cortex 的 hook 还会处理 Android 的 seccomp、SELinux 与低权限限制。
 
-**Alpine 和 Ubuntu 选哪个？** 默认 Alpine（小、离线、快）；需要 glibc-only 的预编译程序或 `apt` 生态，就选 Ubuntu。
+**还提供 Alpine / musl 吗？** 当前 fork 只保留 Ubuntu 24.04。旧 Alpine rootfs 与 `apk` 路径已经移除，Linux Workspace 需要 glibc 2.39 的 Ubuntu 用户态。
 
 **能力「存在」但 Agent 不知道？** 五个条件必须全部满足：① 实现已注册进桥；② 已登记进能力目录；③ 能力开关已由用户授权；④ 环境说明书已升级；⑤ 引擎已重启。自检：
 
@@ -676,4 +645,4 @@ dev api GET /dev/routes
 
 除特别声明外，仓库内容（Kotlin、Java、XML、脚本、探针）均使用 [MIT License](LICENSE)。
 
-`app/src/main/cpp/dsh_alpine.c` 及其运行时实现同样按 [MIT License](LICENSE) 发布，与仓库根许可一致。第三方组件原始许可证见 [NOTICE](NOTICE)。
+Linux Workspace 使用的 Cortex v1.28.0 运行时按 Apache-2.0 发布，许可证与来源见 [third_party/cortex/README.md](third_party/cortex/README.md)、[third_party/cortex/LICENSE](third_party/cortex/LICENSE) 与 [NOTICE](NOTICE)。DSH 自己的启动脚本和其余代码按根目录 [MIT License](LICENSE) 发布。

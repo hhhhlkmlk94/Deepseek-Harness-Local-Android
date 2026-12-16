@@ -50,8 +50,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
     fun readiness(): Readiness {
         val runner = EngineConfig.deployLinuxRunner(ctx)
             ?: return Readiness.Unavailable("Linux runner missing from APK (build configuration issue)")
-        if (!EngineConfig.isFixedBaseLinuxRunner(runner)) {
-            return Readiness.Unavailable("Linux runner is not a fixed-base ET_EXEC; refusing to run (would crash randomly)")
+        if (!EngineConfig.isLinuxRunner(runner)) {
+            return Readiness.Unavailable("Linux runner asset is not a valid Cortex launcher")
         }
 
         val st = env.status()
@@ -68,6 +68,12 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // 下面所有静态检查与自愈都要用到这两个，提前取。
         val option = env.activeOption()
         val rootfs = env.rootfsDir(option)
+        if (!env.ensureCortexRuntime(option)) {
+            return Readiness.Unavailable("Cortex runtime setup failed")
+        }
+        if (!LinuxCortexRuntime.ensureAliases(ctx, rootfs)) {
+            return Readiness.Unavailable("Cortex bind alias is occupied by a real rootfs path")
+        }
 
         // 发行版配置（hosts / resolv.conf / 镜像源）：**幂等**，内容不一致才写。
         //
@@ -325,12 +331,13 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // bind 表：别名 + 宿主路径同名挂载（详见 buildBinds 的注释）
         val binds = buildBinds()
 
+        // Cortex's hook maps unknown paths into rootfs; DSH's virtual aliases are
+        // materialised here as rootfs symlinks so the engine and its children see
+        // the same /eng, /ws and /dsh view. Identity host paths need no symlink.
+        binds.forEach { b -> LinuxCortexRuntime.ensureAlias(rootfs, b.guest, b.host) }
+
         val argv = buildList {
             add(File(runner, RUNNER_NAME).absolutePath)
-            binds.forEach { b ->
-                add("-m")
-                add("${b.guest}:${b.host.absolutePath}")
-            }
             add(rootfs.absolutePath)
             // 动态链接器与 node 路径都跟随当前发行版：
             // 用 musl 的 interp 去载 glibc 的 node 会直接 "LOADER: preload FAIL"。
@@ -347,16 +354,17 @@ class LinuxEngineLauncher(private val ctx: Context) {
                 add("--require")
                 add(it)
             }
-            // 入口 JS 走 bind 后的 guest 路径
-            add("/eng/lib/node_modules/@deepseek-ai/dsh/lib/bin.js")
+            // 入口 JS 使用宿主可达的 `/data/...` 路径：Node 的 __dirname 因而也是
+            // host path，node-pty 的 dsh_pty_exec 不会被误判为 rootfs 内静态程序。
+            add(File(engineRoot, "lib/node_modules/@deepseek-ai/dsh/lib/bin.js").absolutePath)
             add("web")
-            // patch 参数用 guest 路径：patch 文件在 engine 目录下（已被 /eng bind）
+            // patch 文件同样使用宿主可达路径（Cortex hook 原生透传 /data）。
             patchPaths.forEach { p ->
                 val rel = runCatching { p.removePrefix(engineRoot.absolutePath).trimStart('/') }
                     .getOrDefault("")
                 if (rel.isNotEmpty()) {
                     add("--patch")
-                    add("/eng/$rel")
+                    add(File(engineRoot, rel).absolutePath)
                 }
             }
             add("--no-open")
@@ -374,6 +382,10 @@ class LinuxEngineLauncher(private val ctx: Context) {
             add("HOME=/dsh")
             add("TMPDIR=/tmp")
             add("TERM=xterm-256color")
+            add("CORTEX_ROOT=${rootfs.absolutePath}")
+            add("LANG=C.UTF-8")
+            add("LC_ALL=C.UTF-8")
+            add("SHELL=/bin/bash")
             add("DSH_HOME=/dsh")
             add("DSH_PROFILE=${runCatching { "web" }.getOrDefault("web")}")
             add("DSH_PROFILE_DIR=/dsh/profiles/web")
@@ -459,8 +471,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
             add("DSH_TERMINAL_RUNNER=${File(runner, RUNNER_NAME).absolutePath}")
             add("DSH_TERMINAL_ROOTFS=${rootfs.absolutePath}")
             add("DSH_TERMINAL_INTERP=${option.interpPath}")
-            // bind 表按「每行 guest:host」编码：路径可能带空格，不能用空格分隔。
-            add("DSH_TERMINAL_BINDS=${binds.joinToString("\n") { "${it.guest}:${it.host.absolutePath}" }}")
+            // The aliases are rootfs symlinks now; no legacy bind table is passed.
             // ⚠️ 不设 LD_LIBRARY_PATH / LD_PRELOAD：容器内是 musl 运行时，
             // 宿主的 bionic 库路径会让 musl 的 dlopen 走错路径。
         }
@@ -511,7 +522,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
                     guestCwd = "/ws",
                 )
             }
-            Log.w(TAG, "chroot engine argv unavailable — falling back to seccomp")
+            Log.w(TAG, "chroot engine argv unavailable — falling back to Cortex runtime")
         }
 
         // 宿主侧工作目录：容器进程的 cwd 用 workspaces（guest 也是 /ws）
@@ -637,12 +648,13 @@ class LinuxEngineLauncher(private val ctx: Context) {
 
         val binds = buildBinds()
 
+        // Cortex's hook maps unknown paths into rootfs; DSH's virtual aliases are
+        // materialised here as rootfs symlinks so the engine and its children see
+        // the same /eng, /ws and /dsh view. Identity host paths need no symlink.
+        binds.forEach { b -> LinuxCortexRuntime.ensureAlias(rootfs, b.guest, b.host) }
+
         val argv = buildList {
             add(File(runner, RUNNER_NAME).absolutePath)
-            binds.forEach { b ->
-                add("-m")
-                add("${b.guest}:${b.host.absolutePath}")
-            }
             add(rootfs.absolutePath)
             add(option.interpPath)
             add("/bin/sh")
@@ -665,6 +677,10 @@ class LinuxEngineLauncher(private val ctx: Context) {
             add("HOME=/dsh")
             add("TMPDIR=/tmp")
             add("TERM=xterm-256color")
+            add("CORTEX_ROOT=${rootfs.absolutePath}")
+            add("LANG=C.UTF-8")
+            add("LC_ALL=C.UTF-8")
+            add("SHELL=/bin/bash")
             add("DSH_HOME=/dsh")
             // 关掉宿主 bionic 的库路径：容器内是 musl
             //
@@ -808,7 +824,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
         const val NODE_IN_CONTAINER = "/usr/bin/node"
 
         /** 运行器文件名，与 EngineConfig 保持一致 */
-        private const val RUNNER_NAME = "dsh_alpine"
+        private const val RUNNER_NAME = "dsh_linux"
 
         /** 容器内 PATH，与 LinuxContainerRunner 保持一致 */
         /**

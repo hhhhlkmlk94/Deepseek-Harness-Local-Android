@@ -253,6 +253,9 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             val cur = status(option)
             if (cur.state == State.READY && cur.rootfsVersion == assetVersion) {
                 Log.i(TAG, "rootfs already ready (${option.family.id} v${cur.rootfsVersion})")
+                if (!ensureCortexRuntime(option)) {
+                    return Status(State.BROKEN, cur.rootfsVersion, detail = "Cortex runtime setup failed")
+                }
                 // 预置编译缓存也在部署阶段补（幂等；已有就只做一次 listFiles）。
                 // 为什么放这里而不是冷启路径：解 1281 个文件要 1.5~4 秒，
                 // 而收益只有 840ms —— 挂在冷启上是净亏（实测）。
@@ -272,6 +275,9 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             if (cur.state == State.READY && cur.rootfsVersion != assetVersion) {
                 // 版本变了但结构完好：不重装，只更新标记，避免抹掉用户装好的软件。
                 Log.i(TAG, "rootfs version drift ${cur.rootfsVersion} -> $assetVersion (keeping installed packages)")
+                if (!ensureCortexRuntime(option)) {
+                    return Status(State.BROKEN, cur.rootfsVersion, detail = "Cortex runtime setup failed")
+                }
                 marker.writeText("$assetVersion\n${System.currentTimeMillis()}\n")
                 installLinuxCompatShims(root)
                 return cur.copy(rootfsVersion = assetVersion)
@@ -293,6 +299,12 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         val entries = openArchive(cached, src.format).use { ins -> untar(ins, root, pending) }
         materialiseLinks(root, pending)
         restoreExecBits(root)
+
+        // 先把 Cortex 的 hook / glibc 补丁 / apt 固定 / libc6-dev 覆盖层准备好，
+        // 后面的任何 guest 进程（包括 quirks 脚本和 apt）才有一个可运行的根文件系统。
+        if (!ensureCortexRuntime(option)) {
+            Log.e(TAG, "Cortex runtime setup failed during deploy; runtime probe will retry/refuse")
+        }
 
         // 发行版专属配置：写在解包之后、标记之前 —— 配置没写成功就不该算部署完成。
         // runQuirks = true：部署时把 ldconfig shim 一次做完，启动路径就不用碰容器。
@@ -334,6 +346,42 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             .onFailure { Log.w(TAG, "bootstrap failed: " + it.message) }
 
         return status(option)
+    }
+
+    /**
+     * Install the borrowed Cortex v1.28.0 rootless runtime into the Ubuntu rootfs:
+     * hook library, glibc syscall patch, apt pin and the libc6-dev overlay.
+     *
+     * Idempotent and cheap once installed. Existing rootfs deployments from the
+     * previous seccomp-loader builds are upgraded in place without re-downloading.
+     */
+    @Synchronized
+    fun ensureCortexRuntime(option: LinuxRootfsCatalog.Option = activeOption()): Boolean {
+        val root = rootfsDir(option)
+        if (!root.isDirectory) {
+            Log.w(TAG, "Cortex runtime: rootfs missing at ${root.absolutePath}")
+            return false
+        }
+        return LinuxCortexRuntime.ensure(
+            ctx = ctx,
+            root = root,
+            option = option,
+            extractTar = { tar, dest -> extractPlainTar(tar, dest) },
+            log = { Log.i(TAG, "Cortex runtime: $it") },
+        )
+    }
+
+    /** Extract one uncompressed tar (used by CortexDevPackages' overlay) into the rootfs. */
+    private fun extractPlainTar(tar: File, root: File): Boolean {
+        return try {
+            val pending = mutableListOf<LinkJob>()
+            tar.inputStream().use { input -> untar(input, root, pending) }
+            materialiseLinks(root, pending)
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "dev overlay extract failed: ${t.javaClass.simpleName}: ${t.message}")
+            false
+        }
     }
 
     /**

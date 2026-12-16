@@ -77,15 +77,14 @@ def main():
     if launcher is None or patch is None:
         return report()
 
-    # ---- [B] Kotlin 侧注入四个容器参数 ----
+    # ---- [B] Kotlin 侧注入 Cortex 容器参数 ----
     for key in ('DSH_TERMINAL_RUNNER', 'DSH_TERMINAL_ROOTFS',
-                'DSH_TERMINAL_INTERP', 'DSH_TERMINAL_BINDS'):
+                'DSH_TERMINAL_INTERP'):
         check('[B] engine env injects %s' % key, key in launcher)
 
-    # bind 表必须是「每行 guest:host」—— 路径带空格，不能用空格分隔
-    binds_line = next((l for l in launcher.split('\n') if 'DSH_TERMINAL_BINDS' in l), '')
-    check('[B5] binds encoded per-line (joinToString with \\n)',
-          'joinToString("\\n")' in binds_line, binds_line.strip()[:90])
+    # Cortex maps guest aliases as rootfs symlinks; the old bind table is gone.
+    check('[B5] legacy DSH_TERMINAL_BINDS is not injected',
+          'DSH_TERMINAL_BINDS=' not in launcher)
 
     # ---- [C] 兼容层实现 containerWrap ----
     check('[C1] shim defines containerWrap', 'function containerWrap(' in patch)

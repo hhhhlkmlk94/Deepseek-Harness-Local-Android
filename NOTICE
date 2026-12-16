@@ -26,11 +26,23 @@ DSH Mobile includes code derived from the following MIT-licensed projects:
 The rest of DSH Mobile remains under the repository's top-level LICENSE.
 
 --------------------------------------------------------------------------------
-容器运行器
+Cortex v1.28.0 根免劳动态链接器运行时
 --------------------------------------------------------------------------------
 
-app/src/main/cpp/dsh_alpine.c（容器运行器）按本仓库根的 MIT 许可发布。
-该文件为独立实现，未复制 TAWC、PRoot、QEMU、LXC 或 Termux 补丁源码；
-引入第三方代码时请保留其原始版权声明和许可证，并确认与 MIT 兼容。
+Linux Workspace 的容器运行时借鉴并使用了 Cortex Terminal v1.28.0 的
+LD_PRELOAD rootless glibc hook 运行时（Apache License 2.0）。
 
-独立运行时仓库：https://github.com/Soodok/dsh-linux-runtime（以 AGPL-3.0 发布）。
+上游仓库: https://github.com/ssfuisu/cortex
+发布版本: v1.28.0（tag 提交 1a855c5e593c371a5487011bb4e673206d8d2783）
+
+随包二进制资产来自 Cortex v1.28.0 官方 arm64 release APK:
+- app/src/main/assets/linux/libcortex-hook-arm64.so
+- app/src/main/assets/linux/devpkgs-arm64.tar.gz
+
+对应源码与许可证保留在 third_party/cortex/（LICENSE 为 Apache-2.0）。
+DSH 侧适配位于 app/src/main/java/app/dsh/mobile/engine/Cortex*.kt 与
+LinuxCortexRuntime.kt，以及 app/src/main/java/app/dsh/mobile/engine/（运行时接线）。
+未引入 Cortex 的终端界面、桌面、SSH、更新器、root/chroot 模式或 tsu 通道。
+
+DSH 自己的启动脚本 app/src/main/assets/linux/dsh_linux.sh 与本仓库其余代码
+仍按根目录 LICENSE（MIT）发布。

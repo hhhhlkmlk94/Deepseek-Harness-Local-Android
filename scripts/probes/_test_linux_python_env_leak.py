@@ -46,7 +46,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUNNER = os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/engine/LinuxContainerRunner.kt")
-LOADER = os.path.join(ROOT, "app/src/main/cpp/dsh_alpine.c")
+CORTEX_ENV = os.path.join(ROOT, "third_party/cortex/hook/env.c")
 
 fails = []
 
@@ -86,8 +86,8 @@ def strip_c_comments(s):
 
 runner = read(RUNNER)
 runner_nc = strip_line_comments(runner)
-loader = read(LOADER)
-loader_nc = strip_c_comments(loader)
+cortex_env = read(CORTEX_ENV)
+cortex_nc = strip_c_comments(cortex_env)
 
 print("[A] LinuxContainerRunner 侧（产品链路 / ProcessBuilder）")
 
@@ -121,35 +121,40 @@ if i_fn >= 0:
     chk("startsWith" in body, "A4d 用 startsWith 判前缀，不是 contains")
 
 print()
-print("[B] dsh_alpine.c 侧（loader / 引擎与终端）")
+print("[B] Cortex hook 侧（引擎与终端）")
 
-# B1：env_drop_host 里必须把这两个名字并进「按值」那组，而不是 bad 名单
-i_drop = loader_nc.find("static int env_drop_host(const char *e)")
-chk(i_drop >= 0, "B1  找到 env_drop_host")
-if i_drop >= 0:
-    body = loader_nc[i_drop:i_drop + 1800]
-    chk('"PYTHONHOME"' in body, "B1b env_drop_host 里出现 PYTHONHOME")
-    chk('"PYTHONPATH"' in body, "B1c env_drop_host 里出现 PYTHONPATH")
-    # 在 ld[] 数组里（按值分支），不是在 bad[] 里
-    i_ld = body.find('static const char *ld[]')
-    if i_ld >= 0:
-        ld_seg = body[i_ld:i_ld + 400]
-        chk('"PYTHONHOME"' in ld_seg and '"PYTHONPATH"' in ld_seg,
-            "B1d 两个名字都在 ld[] 数组里（走按值判定分支）")
-        chk("looks_like_host_path" in ld_seg,
-            "B1e 该分支按 looks_like_host_path 判定")
-    i_bad = body.find('static const char *bad[]')
-    if i_bad >= 0:
-        bad_seg = body[i_bad:i_bad + 900]
-        chk('"PYTHONHOME"' not in bad_seg,
-            "B1f PYTHONHOME 不在 bad[] 名单里（那会变成无条件丢弃）")
+# clean_env_for_system is used for Android host binaries (for example the
+# bionic dsh_pty_exec helper).  It must remove the glibc preload variables so
+# the hook is never handed to Android's linker.  The rootfs program then gets
+# them back from prepare_cortex_env.
+i_clean = cortex_nc.find("static char **clean_env_for_system")
+chk(i_clean >= 0, "B1  找到 clean_env_for_system")
+if i_clean >= 0:
+    body = cortex_nc[i_clean:i_clean + 2200]
+    chk('"LD_PRELOAD="' in body, "B1b host binary env 去掉 LD_PRELOAD")
+    chk('"LD_LIBRARY_PATH="' in body, "B1c host binary env 去掉 LD_LIBRARY_PATH")
+    chk('"GLIBC_TUNABLES="' in body, "B1d host binary env 去掉 GLIBC_TUNABLES")
+    chk('PATH=/system/bin' in body, "B1e host binary PATH 保留 Android 系统目录")
 
-# B2：looks_like_host_path 的判据含 /data/
-chk('"/data/"' in loader_nc, "B2  looks_like_host_path 判据含 /data/（宿主扩展根的真实形状）")
+i_prep = cortex_nc.find("static char **prepare_cortex_env")
+chk(i_prep >= 0, "B2  找到 prepare_cortex_env")
+if i_prep >= 0:
+    body = cortex_nc[i_prep:i_prep + 9000]
+    chk("LD_PRELOAD=" in body and "libcortex-hook.so" in body,
+        "B2b guest env 自动注入 rootfs hook 绝对路径")
+    chk("LD_LIBRARY_PATH=" in body, "B2c guest env 注入 rootfs 库目录")
+    chk("CORTEX_ROOT=" in body, "B2d guest env 注入 CORTEX_ROOT")
+    chk("GLIBC_TUNABLES=glibc.pthread.rseq=0" in body,
+        "B2e guest env 默认关闭 rseq 以适配 Android")
+    chk("TMPDIR=" in body, "B2f guest env 注入 rootfs 临时目录")
 
-# B3：调用点必须存在（否则函数写了也不生效）
-chk(loader_nc.count("env_drop_host(") >= 3,
-    "B3  env_drop_host 至少 3 处出现（定义 + 两个 exec 调用点）")
+RUNNER = os.path.join(ROOT, "app/src/main/assets/linux/dsh_linux.sh")
+runner_sh = read(RUNNER)
+chk('export CORTEX_ROOT="$ROOTFS"' in runner_sh, "B3 启动脚本设置 CORTEX_ROOT")
+chk('export LD_PRELOAD="$ROOTFS/usr/lib/libcortex-hook.so"' in runner_sh,
+    "B3b 启动脚本用宿主绝对路径预加载 Cortex hook")
+chk('export GLIBC_TUNABLES=glibc.pthread.rseq=0' in runner_sh,
+    "B3c 启动脚本关闭 rseq")
 
 print()
 print("[C] 宿主设置侧仍在（不许为了修泄漏而把扩展的 PYTHONHOME 删掉）")
@@ -174,8 +179,8 @@ print("All python-env-leak checks passed.")
 # 下列变异逐个施加后应报红，恢复后应复绿：
 #   M1  runner 改成无条件 e.remove("PYTHONHOME")          → A2 / A3b 红
 #   M2  runner 的 looksLikeAndroidHostPath 改成 contains   → A4d 红
-#   M3  loader 把 PYTHONHOME 移进 bad[] 名单               → B1d / B1f 红
-#   M4  loader 的 env_drop_host 整段删掉                   → B1 红
+#   M3  Cortex clean_env_for_system 不再删 LD_PRELOAD       → B1b 红
+#   M4  dsh_linux.sh 不再设置 LD_PRELOAD/hook 路径          → B3b 红
 #   M5  EngineConfig 删掉 PYTHONHOME=<扩展根>              → C1 红
 #
 # 真机实测对照（模拟器 x86_64 / 全新 ubuntu rootfs / python3 已装好）：

@@ -13,8 +13,8 @@ import java.util.concurrent.TimeUnit
  * ## 职责边界
  *
  * 本类**不**负责部署（那是 [LinuxEnvironmentManager] 的事），只负责：
- * 1. 拼出正确的 argv（`dsh_alpine ROOTFS INTERP GUEST ...`）
- * 2. 注入容器内必需的环境变量（`PATH` / `HOME` / `TMPDIR` / apk 镜像配置）
+ * 1. 拼出正确的 argv（`dsh_linux ROOTFS INTERP GUEST ...`，Docker 风格路径翻译由 Cortex hook 完成）
+ * 2. 注入容器内必需的环境变量（`PATH` / `HOME` / `TMPDIR`）并清掉宿主专属变量
  * 3. 处理退出码与超时，把 stderr 收进结果对象
  *
  * ## 两条容易踩的规则
@@ -126,7 +126,7 @@ class LinuxContainerRunner(private val ctx: Context) {
                     // su 在这一刻失效（授权被撤销 / 用户拒绝）→ 如实退回 seccomp，
                     // 不假装用 root。Sandbox.resolve 已探测过一次，这里兜住
                     // 「探测通过但真用的时候权限没了」的竞态。
-                    Log.w(TAG, "chroot arg build failed at exec time — falling back to seccomp")
+                    Log.w(TAG, "chroot arg build failed at exec time — falling back to Cortex runtime")
                     buildList {
                         addAll(EngineConfig.linuxContainerArgv(ctx, rootfs, target.interpPath))
                         add(guestPath)
@@ -137,7 +137,7 @@ class LinuxContainerRunner(private val ctx: Context) {
                     built
                 }
             }
-            Sandbox.SECCOMP -> buildList {
+            Sandbox.CORTEX -> buildList {
                 addAll(EngineConfig.linuxContainerArgv(ctx, rootfs, target.interpPath))
                 add(guestPath)
                 addAll(args)
@@ -230,10 +230,18 @@ class LinuxContainerRunner(private val ctx: Context) {
         e["TMPDIR"] = "/tmp"
         e.remove("TMP")
         e.remove("TEMP")
-        e.remove("ANDROID_DATA")
-        e.remove("ANDROID_ROOT")
-        e.remove("LD_PRELOAD")
-        e.remove("LD_LIBRARY_PATH")
+        // Host-only variables that have no meaning inside the Ubuntu guest.
+        // LD_PRELOAD / LD_LIBRARY_PATH belong to bionic and are re-created by
+        // dsh_linux with Ubuntu's ld.so paths.
+        listOf(
+            "PREFIX", "SHELL", "BOOTCLASSPATH", "ASEC_MOUNTPOINT", "EXTERNAL_STORAGE",
+            "ANDROID_DATA", "ANDROID_ROOT", "ANDROID_STORAGE", "ANDROID_ART_ROOT",
+            "ANDROID_I18N_ROOT", "ANDROID_TZDATA_ROOT", "ANDROID_RUNTIME_ROOT", "ANDROID_ASSETS",
+            "LD_PRELOAD", "LD_LIBRARY_PATH",
+        ).forEach { e.remove(it) }
+        e["SHELL"] = "/bin/sh"
+        e["LANG"] = "C.UTF-8"
+        e["LC_ALL"] = "C.UTF-8"
         // ★PYTHONHOME / PYTHONPATH：宿主 python 扩展的路径，容器里的 python3
         //   拿到它会去找**不属于自己**的标准库（issue #134 的第二根因）。
         //
@@ -436,8 +444,11 @@ class LinuxContainerRunner(private val ctx: Context) {
         }
         val runner = EngineConfig.deployLinuxRunner(ctx)
             ?: return RuntimeProbe(false, -2, "Linux runner missing from APK", 0L)
-        if (!EngineConfig.isFixedBaseLinuxRunner(runner)) {
-            return RuntimeProbe(false, -2, "Linux runner is not a fixed-base ET_EXEC", 0L)
+        if (!EngineConfig.isLinuxRunner(runner)) {
+            return RuntimeProbe(false, -2, "Linux runner asset is not a valid Cortex launcher", 0L)
+        }
+        if (!env.ensureCortexRuntime(target)) {
+            return RuntimeProbe(false, -2, "Cortex runtime setup failed", 0L)
         }
         val key = buildString {
             append(target.family.id).append('|')
@@ -469,24 +480,11 @@ class LinuxContainerRunner(private val ctx: Context) {
             probeSuccess.put(key, ok)
             return ok
         }
-        // 失败时再跑一次带阶段标记的调试探针，保留设备现场可复制的证据。
-        val dbg = run(
-            "/bin/sh",
-            listOf("-c", "exit 0"),
-            8_000L,
-            extraEnv = listOf("DSH_ALPINE_DEBUG=1"),
-            option = target,
-            skipReady = true,
-        )
         val evidence = buildString {
             append("container probe failed rc=").append(r.exitCode)
             if (r.timedOut) append(" timedOut=true")
             val text = r.combined()
             if (text.isNotBlank()) append(": ").append(text.take(600))
-            if (dbg !== r) {
-                val dbgText = dbg.combined()
-                if (dbgText.isNotBlank()) append("\n[debug ").append(dbg.exitCode).append("] ").append(dbgText.take(1200))
-            }
         }
         val failed = RuntimeProbe(false, r.exitCode, evidence, ms)
         probeFailure.put(key, failed)
@@ -514,7 +512,7 @@ class LinuxContainerRunner(private val ctx: Context) {
     // ==================== 就绪保障 ====================
 
     /**
-     * 确保 ①rootfs 已部署 ②运行器已落地且是固定基址 ET_EXEC ③apk 配置就位。
+     * 确保 ①rootfs 已部署 ②Cortex 启动脚本已落地并通过标记校验 ③发行版配置就位。
      *
      * 每次调用都会做（都是廉价的文件判断，不是全量扫描）：
      * 真正的解包只发生一次（[LinuxEnvironmentManager.ensureDeployed] 幂等）。
@@ -527,8 +525,8 @@ class LinuxContainerRunner(private val ctx: Context) {
             Log.e(TAG, "runner not in APK")
             return false
         }
-        if (!EngineConfig.isFixedBaseLinuxRunner(runner)) {
-            Log.e(TAG, "runner is not a fixed-base ET_EXEC — refusing to run (ASLR would break the BPF allowlist)")
+        if (!EngineConfig.isLinuxRunner(runner)) {
+            Log.e(TAG, "Linux runner asset is invalid")
             return false
         }
 

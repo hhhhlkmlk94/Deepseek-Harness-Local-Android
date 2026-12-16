@@ -35,6 +35,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,6 +165,40 @@ static void handle_control_line(char *line, int master) {
 
 static int g_ctrl_open = 0;
 
+/*
+ * In Cortex's LD_PRELOAD Linux runtime this helper is intentionally a bionic
+ * host process (see PREFIX/host engine path), so it does not get the hook's
+ * path translation. The JS side still passes guest paths for cwd and the
+ * pidfile (e.g. /ws, /dsh, /tmp/...). Translate those to the host rootfs when
+ * CORTEX_ROOT is present; host Android paths under /data, /storage, ... stay
+ * untouched and keep working in both modes.
+ */
+static int is_android_host_path(const char *p) {
+    static const char *const prefixes[] = {
+        "/apex", "/config", "/dev", "/d", "/data", "/linkerconfig", "/odm",
+        "/oem", "/proc", "/product", "/sys", "/system", "/system_ext",
+        "/sdcard", "/storage", "/vendor", NULL
+    };
+    for (int i = 0; prefixes[i]; i++) {
+        size_t n = strlen(prefixes[i]);
+        if (strncmp(p, prefixes[i], n) == 0 && (p[n] == '/' || p[n] == '\0')) return 1;
+    }
+    return 0;
+}
+
+static const char *cortex_guest_path(const char *path, char *buf, size_t bufsz) {
+    const char *root = getenv("CORTEX_ROOT");
+    if (!root || !root[0]) root = getenv("DSH_TERMINAL_ROOTFS");
+    if (!path || !path[0] || !root || !root[0] || path[0] != '/') return path;
+    if (is_android_host_path(path)) return path;
+    size_t rl = strlen(root);
+    size_t pl = strlen(path);
+    if (rl + pl >= bufsz) return path;
+    memcpy(buf, root, rl);
+    memcpy(buf + rl, path, pl + 1);
+    return buf;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) {
         diag("dsh_pty_exec: usage: dsh_pty_exec <rows> <cols> <cwd> <program> [args...]\n");
@@ -193,6 +228,11 @@ int main(int argc, char **argv) {
             break;
         }
     }
+
+    char cwd_host[PATH_MAX];
+    char pidfile_host[PATH_MAX];
+    cwd = cortex_guest_path(cwd, cwd_host, sizeof(cwd_host));
+    if (pidfile != NULL) pidfile = cortex_guest_path(pidfile, pidfile_host, sizeof(pidfile_host));
 
     int master = posix_openpt(O_RDWR | O_NOCTTY);
     if (master < 0) {

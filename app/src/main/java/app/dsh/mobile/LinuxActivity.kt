@@ -581,6 +581,12 @@ class LinuxActivity : ThemedActivity() {
             # Scoped on purpose: only these two need the privilege-drop patch, and a
             # blanket export would just make every process load one more library.
             KBSHIM=/usr/lib/libdsh-setuid-shim.so
+            # Cortex's preload hook runs Ubuntu's ld.so before the hook exists;
+            # a guest-absolute LD_PRELOAD path would be looked up on Android's
+            # host root. Use the host-rootfs spelling when CORTEX_ROOT is set.
+            if [ -n "${'$'}CORTEX_ROOT" ] && [ -r "${'$'}CORTEX_ROOT/usr/lib/libdsh-setuid-shim.so" ]; then
+              KBSHIM=${'$'}CORTEX_ROOT/usr/lib/libdsh-setuid-shim.so
+            fi
             if [ -r "${'$'}KBSHIM" ]; then XKBSHIM=on; else XKBSHIM=off; fi
             export DISPLAY=:${'$'}DISP
             echo "${'$'}DISP" > $displayFile
@@ -1671,7 +1677,7 @@ class LinuxActivity : ThemedActivity() {
                 val runnerFile = EngineConfig.deployLinuxRunner(this@LinuxActivity)
                 if (runnerFile == null) {
                     "✗ ${getString(R.string.linux_err_no_runner)}"
-                } else if (!EngineConfig.isFixedBaseLinuxRunner(runnerFile)) {
+                } else if (!EngineConfig.isLinuxRunner(runnerFile)) {
                     "✗ ${getString(R.string.linux_err_bad_runner)}"
                 } else {
                     val probe = runner.probe(opt, force = true)
@@ -3222,7 +3228,7 @@ class LinuxActivity : ThemedActivity() {
         items += when {
             runnerFile == null ->
                 ReportDialog.Item(bad, getString(R.string.linux_status_runner), getString(R.string.linux_err_no_runner))
-            !EngineConfig.isFixedBaseLinuxRunner(runnerFile) ->
+            !EngineConfig.isLinuxRunner(runnerFile) ->
                 ReportDialog.Item(bad, getString(R.string.linux_status_runner), getString(R.string.linux_err_bad_runner))
             else ->
                 ReportDialog.Item(ok, getString(R.string.linux_status_runner), runnerFile.name)
