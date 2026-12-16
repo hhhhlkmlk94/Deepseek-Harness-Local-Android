@@ -37,9 +37,16 @@ def main() -> int:
             "assets/hardssh/lib/index.js",
             "assets/hardssh/node_modules/ssh2/package.json",
             "assets/hardssh/node_modules/ws/package.json",
+            "assets/linux/dsh_linux.sh",
+            "assets/linux/libcortex-hook-arm64.so",
         ):
             if rel not in names:
                 fail(f"missing {rel}")
+        if not any(n in names for n in (
+            "assets/linux/devpkgs-arm64.tar",
+            "assets/linux/devpkgs-arm64.tar.gz",
+        )):
+            fail("missing Linux Cortex devpkgs overlay (tar or tar.gz)")
 
         if "assets/runtime/MANIFEST.json" not in names:
             fail("missing assets/runtime/MANIFEST.json")

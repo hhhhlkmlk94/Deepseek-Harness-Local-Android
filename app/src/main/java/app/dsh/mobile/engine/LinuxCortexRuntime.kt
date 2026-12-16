@@ -27,7 +27,12 @@ object LinuxCortexRuntime {
     const val VERSION = "cortex-v1.28.0-dsh1"
 
     const val HOOK_ASSET = "linux/libcortex-hook-arm64.so"
-    const val DEVPKGS_ASSET = "linux/devpkgs-arm64.tar.gz"
+
+    // AGP stores a source .tar.gz asset in the APK as the uncompressed .tar
+    // (the APK then compresses the tar as a whole).  Accept both names so a
+    // plugin/debug build that leaves the gzip suffix untouched still works.
+    const val DEVPKGS_ASSET = "linux/devpkgs-arm64.tar"
+    const val DEVPKGS_ASSET_GZ = "linux/devpkgs-arm64.tar.gz"
     const val RUNNER_ASSET = "linux/dsh_linux.sh"
 
     const val HOOK_REL = "usr/lib/libcortex-hook.so"
@@ -151,7 +156,11 @@ object LinuxCortexRuntime {
         val overlay = CortexDevPackages.ensureInstalled(
             root = root,
             tmpDir = ctx.cacheDir,
-            openOverlay = { ctx.assets.open(DEVPKGS_ASSET) },
+            openOverlay = {
+                listOf(DEVPKGS_ASSET, DEVPKGS_ASSET_GZ).asSequence()
+                    .mapNotNull { name -> runCatching { ctx.assets.open(name) }.getOrNull() }
+                    .firstOrNull()
+            },
             extract = extractTar,
             log = log,
         )
