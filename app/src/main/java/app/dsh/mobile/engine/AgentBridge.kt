@@ -1102,30 +1102,88 @@ object AgentBridge {
     private fun extCheck(ctx: Context): Pair<Int, String> {
         return try {
             val mgr = ExtensionManager(ctx)
-            val list = mgr.checkHealth()
-            val arr = org.json.JSONArray()
-            list.forEach { h ->
-                arr.put(
-                    JSONObject()
+            val linuxMode = EngineModeSelector.isLinuxEnabled(ctx)
+            val rows = ArrayList<Pair<ExtensionManager.Extension, JSONObject>>()
+            var installedCount = 0
+            var healthyCount = 0
+            val broken = JSONArray()
+
+            if (linuxMode) {
+                val option = LinuxRootfsCatalog.active(ctx)
+                val family = option.family
+                val snap = LinuxPackageManager.get(ctx).snapshot(option, force = true)
+                if (!snap.ok) {
+                    return 503 to JSONObject()
+                        .put("ok", false)
+                        .put("error", "container package query failed: ${snap.error.orEmpty()}")
+                        .put("mode", "linux")
+                        .toString()
+                }
+                val catalog = mgr.loadCatalog()
+                val missingBins = LinuxExtensionBridge.probeMissingBins(
+                    ctx, catalog, family, snap.packages, option,
+                )
+                for (h in LinuxExtensionBridge.health(catalog, family, snap.packages, missingBins)) {
+                    val reason = when {
+                        h.ok -> "Healthy"
+                        h.entry == EntryState.PARTIAL ->
+                            "Partially installed; missing packages: ${h.missingPackages.joinToString(", ")}"
+                        h.missingBins.isNotEmpty() ->
+                            "Main executables missing (${h.missingBins.size}): ${h.missingBins.joinToString(", ")}"
+                        else -> "Broken"
+                    }
+                    val obj = JSONObject()
+                        .put("id", h.ext.id).put("name", h.ext.name)
+                        .put("installed", h.installed)
+                        .put("active", h.entry == EntryState.COMPLETE)
+                        .put("version", h.installedVersionId ?: if (h.installed) "default" else "")
+                        .put("ok", h.ok)
+                        .put("reason", reason)
+                        .put("binsMissing", JSONArray(h.missingBins))
+                        .put("missingPackages", JSONArray(h.missingPackages))
+                        .put("danglingLinks", 0)
+                        .put("blockedDirs", JSONArray())
+                    rows += h.ext to obj
+                    if (h.installed) installedCount++
+                    if (h.ok) healthyCount++
+                    if (h.installed && !h.ok) broken.put(h.ext.id)
+                }
+            } else {
+                val list = mgr.checkHealth()
+                val byId = mgr.loadCatalog().associateBy { it.id }
+                for (h in list) {
+                    val ext = byId[h.id]
+                    val obj = JSONObject()
                         .put("id", h.id).put("name", h.name)
-                        .put("installed", h.installed).put("active", h.active)
+                        .put("installed", h.installed)
+                        .put("active", h.active)
                         .put("version", h.version ?: "")
                         .put("ok", h.ok)
                         .put("reason", h.reason())
-                        .put("binsMissing", org.json.JSONArray(h.binsMissing))
+                        .put("binsMissing", JSONArray(h.binsMissing))
                         .put("danglingLinks", h.danglingLinks)
-                        .put("blockedDirs", org.json.JSONArray(h.blockedDirs))
-                )
+                        .put("blockedDirs", JSONArray(h.blockedDirs))
+                    if (ext != null) rows += ext to obj
+                    if (h.installed) installedCount++
+                    if (h.ok) healthyCount++
+                    if (h.installed && !h.ok) broken.put(h.id)
+                }
             }
-            val broken = list.filter { it.installed && !it.ok }
+            val arr = JSONArray()
+            rows.forEach { arr.put(it.second) }
             val body = JSONObject()
-                .put("installed", list.count { it.installed })
-                .put("healthy", list.count { it.ok })
-                .put("broken", org.json.JSONArray(broken.map { it.id }))
-                .put("all", arr).toString()
-            200 to body
+                .put("installed", installedCount)
+                .put("healthy", healthyCount)
+                .put("broken", broken)
+                .put("all", arr)
+                .put("mode", if (linuxMode) "linux" else "native")
+                .put(
+                    "distro",
+                    if (linuxMode) LinuxExtensionBridge.label(LinuxRootfsCatalog.active(ctx).family) else "",
+                )
+            return 200 to body.toString()
         } catch (e: Exception) {
-            500 to """{"ok":false,"error":"${e.message}"}"""
+            return 500 to """{"ok":false,"error":"${e.message}"}"""
         }
     }
 
@@ -1167,14 +1225,20 @@ object AgentBridge {
         }
 
         if (EngineModeSelector.isLinuxEnabled(ctx)) {
-            // 多版本条目必须删**装着的那一版**，不是默认版。
-            // 默认版包集常是超集（clang = clang17+make+ndk-sysroot），照默认版删
-            // 会把 make / ndk-sysroot 一起带走，而用户装的是 clang15 —— 既没删掉
-            // 目标版本，又破坏了容器里别的东西。
-            // ★installedVersionId() 的 null 有两种含义（默认版装齐 / 一版都没装），
-            //   必须先用条目级状态区分：一版都没装时直接报 409，
-            //   否则会照着默认包集跑一次没有任何意义的 apk del。
-            val entry = runCatching { LinuxExtensionBridge.entryState(ctx, ext) }.getOrNull()
+            // 多版本条目必须删**装着的那一版**，不是默认版；状态读取失败要如实
+            // 报 503，不能用空表触发一次无意义的 apk del。
+            val option = LinuxRootfsCatalog.active(ctx)
+            val family = option.family
+            val snap = LinuxPackageManager.get(ctx).snapshot(option, force = true)
+            if (!snap.ok) {
+                return 503 to JSONObject()
+                    .put("ok", false)
+                    .put("error", "container package query failed")
+                    .put("detail", snap.error ?: "")
+                    .put("mode", "linux")
+                    .toString()
+            }
+            val entry = LinuxExtensionBridge.entryState(ctx, ext, snap.packages, family)
             if (entry == EntryState.NONE) {
                 return 409 to JSONObject()
                     .put("ok", false)
@@ -1182,9 +1246,21 @@ object AgentBridge {
                     .put("mode", "linux")
                     .toString()
             }
-            val vid = runCatching { LinuxExtensionBridge.installedVersionId(ctx, ext) }.getOrNull()
-            val r = runCatching { LinuxExtensionBridge.remove(ctx, ext, vid) }
-                .getOrElse { return 500 to """{"ok":false,"error":"${it.message}"}""" }
+            val vid = LinuxExtensionBridge.installedVersionId(ctx, ext, snap.packages, null, family)
+            val token = ExtensionOperationCoordinator.begin(ext.id, "linux-remove", vid)
+                ?: return 409 to JSONObject()
+                    .put("ok", false)
+                    .put("error", "another operation for this extension is still running")
+                    .put("mode", "linux")
+                    .toString()
+            val r = try {
+                runCatching { LinuxExtensionBridge.remove(ctx, ext, vid, option = option) }
+                    .getOrElse {
+                        return 500 to """{"ok":false,"error":"${it.message}"}"""
+                    }
+            } finally {
+                ExtensionOperationCoordinator.end(ext.id, token)
+            }
             if (!r.ok) {
                 return 500 to JSONObject()
                     .put("ok", false)
@@ -1198,8 +1274,7 @@ object AgentBridge {
                 .put("ok", true)
                 .put("mode", "linux")
                 .put("removed", JSONArray(r.packages))
-                // vid 为 null 且条目是已装状态 → 删的是默认包集，明确报 "default"，
-                // 别让 AI 以为「没记录版本 = 删失败了」。
+                // vid 为 null 且条目是已装状态 → 删的是默认包集，明确报 "default"。
                 .put("removed_version", vid ?: "default")
                 .put("needs_restart", false)
                 .put("message", "removed from the container; no engine restart needed")
@@ -1735,10 +1810,22 @@ object AgentBridge {
         return try {
             val mgr = ExtensionManager(ctx)
             val linuxMode = EngineModeSelector.isLinuxEnabled(ctx)
-            val family = LinuxExtensionBridge.activeFamily(ctx)
-            // Linux 模式下装了什么包只有容器知道，一次取全表（每条都现查会 fork 20+ 次）
-            val linuxInstalled = if (linuxMode) {
-                runCatching { LinuxPackageManager.get(ctx).installed() }.getOrNull()
+            val linuxOption = if (linuxMode) LinuxRootfsCatalog.active(ctx) else null
+            val family = linuxOption?.family ?: LinuxExtensionBridge.activeFamily(ctx)
+            // Linux 模式下装了什么包只有容器知道。查询失败必须报 503，不能把空表
+            // 当成「一个都没装」；快照与 UI 共享同一目标发行版和缓存键。
+            val linuxInstalled: Map<String, String>? = if (linuxOption != null) {
+                val snap = LinuxPackageManager.get(ctx).snapshot(linuxOption, force = false)
+                if (!snap.ok) {
+                    return 503 to JSONObject()
+                        .put("ok", false)
+                        .put("error", "container package query failed")
+                        .put("detail", snap.error ?: "")
+                        .put("mode", "linux")
+                        .put("distro", LinuxExtensionBridge.label(family))
+                        .toString()
+                }
+                snap.packages
             } else null
             val arr = org.json.JSONArray()
             mgr.loadCatalog().forEach { e ->
@@ -1768,23 +1855,34 @@ object AgentBridge {
                 //   同时表示「一版都没装」与「默认包集装齐」—— 两者只能靠条目级
                 //   状态（上面的 st）区分。提前压成空串会让「默认版装齐」也报成
                 //   ""，AI 据此判成未安装并重复安装（真机 2026-11-13 实测）。
-                val installedVid: String? = if (linuxMode && e.versions.isNotEmpty()) {
-                    LinuxExtensionBridge.installedVersionId(ctx, e, linuxInstalled, null, family)
+                val inventory = if (linuxMode) {
+                    LinuxExtensionBridge.inventory(ctx, e, linuxInstalled, family)
                 } else null
+                val presence = inventory?.let { ExtensionVersionPlan.installed(it) }
+                val installedVid: String? = if (linuxMode && e.versions.isNotEmpty()) {
+                    presence?.versionId
+                } else null
+                val linuxVersion = when {
+                    !linuxMode || st != "green" -> ""
+                    e.versions.isNotEmpty() -> installedVid ?: "default"
+                    else -> presence?.packages?.firstNotNullOfOrNull { linuxInstalled?.get(it) } ?: ""
+                }
                 // 可用性：Linux 模式看发行版仓库有没有这些包；原生模式看条目是否 linuxOnly
                 val note = if (linuxMode) {
                     LinuxExtensionBridge.unavailableReason(e, family)
                 } else if (e.linuxOnly) {
                     "only available in Linux container mode (its packages do not exist in the Termux repository)"
                 } else null
+                val installingNow = mgr.isInstalling(e.id) ||
+                    (linuxMode && ExtensionOperationCoordinator.isRunning(e.id))
                 arr.put(
                     JSONObject()
                         .put("id", e.id)
                         .put("name", e.name)
                         .put("category", e.category)
                         .put("state", st)
-                        .put("version", mgr.installedVersion(e.id) ?: "")
-                        .put("installing", mgr.isInstalling(e.id))
+                        .put("version", if (linuxMode) linuxVersion else (mgr.installedVersion(e.id) ?: ""))
+                        .put("installing", installingNow)
                         .put("available", note == null)
                         .put("mode", if (linuxMode) "linux" else "native")
                         .put("linuxOnly", e.linuxOnly)
@@ -2187,17 +2285,11 @@ document.getElementById('api').textContent = checks.map(function(c){
         // 而用户本来就在），其他条目则装进了 Termux 目录、容器里根本看不到。
         val linuxMode = EngineModeSelector.isLinuxEnabled(ctx)
         if (linuxMode && ext.apkUrl.isBlank()) {
-            val family = LinuxExtensionBridge.activeFamily(ctx)
-            LinuxExtensionBridge.unavailableReason(ext, family)?.let {
-                return 409 to JSONObject()
-                    .put("ok", false)
-                    .put("error", "unavailable in ${LinuxExtensionBridge.label(family)}: $it")
-                    .put("mode", "linux")
-                    .put("distro", LinuxExtensionBridge.label(family))
-                    .toString()
-            }
+            // 固定本次请求的目标发行版：检查、安装和后续刷新都用它，不在中途跟随
+            // active 指针漂移。
+            val option = LinuxRootfsCatalog.active(ctx)
+            val family = option.family
             // v1.7.12：可选指定版本（body {"id":"clang","version":"clang15"}）。
-            // 不给 version 或条目单版本时行为与以前完全一致。
             val version = obj.optString("version").trim().takeIf { it.isNotEmpty() }
             if (version != null && ext.versions.none { it.id == version }) {
                 return 400 to JSONObject()
@@ -2206,13 +2298,22 @@ document.getElementById('api').textContent = checks.map(function(c){
                     .put("versions", org.json.JSONArray(ext.versions.map { it.id }))
                     .toString()
             }
+            LinuxExtensionBridge.unavailableReason(ext, family, version)?.let {
+                return 409 to JSONObject()
+                    .put("ok", false)
+                    .put("error", "unavailable in ${LinuxExtensionBridge.label(family)}: $it")
+                    .put("mode", "linux")
+                    .put("distro", LinuxExtensionBridge.label(family))
+                    .apply { if (version != null) put("version", version) }
+                    .toString()
+            }
             val pkgs = runCatching {
                 LinuxExtensionBridge.resolvePackages(ext, version, family)
             }.getOrNull().orEmpty()
             if (pkgs.isEmpty()) {
                 return 409 to """{"ok":false,"error":"entry maps to no packages in this distro"}"""
             }
-            if (mgr.isInstalling(id)) {
+            if (mgr.isInstalling(id) || ExtensionOperationCoordinator.isRunning(id)) {
                 return 409 to """{"ok":false,"error":"already installing, poll /ext/list"}"""
             }
             // 容器里同时只认一版（与扩展中心 UI 同一条硬约束）。
@@ -2226,10 +2327,19 @@ document.getElementById('api').textContent = checks.map(function(c){
             //   「装的是默认版、请求的是可选版」（真机 2026-11-13 实测：
             //   lua 装了默认版 lua54+readline，再请求 lua5.3 畅通无阻）。
             //   包集是事实、版本 id 只是它的标签，判据落在事实上才完整。
-            val inv = runCatching { LinuxExtensionBridge.inventory(ctx, ext) }.getOrNull()
-            val blocked = inv != null && ExtensionVersionPlan.switchBlocked(inv, pkgs)
+            val snap = LinuxPackageManager.get(ctx).snapshot(option, force = true)
+            if (!snap.ok) {
+                return 503 to JSONObject()
+                    .put("ok", false)
+                    .put("error", "container package query failed")
+                    .put("detail", snap.error ?: "")
+                    .put("mode", "linux")
+                    .toString()
+            }
+            val inv = LinuxExtensionBridge.inventory(ctx, ext, snap.packages, family)
+            val blocked = ExtensionVersionPlan.switchBlocked(inv, pkgs)
             if (blocked) {
-                val curPkgs = ExtensionVersionPlan.installed(inv!!)?.packages.orEmpty()
+                val curPkgs = ExtensionVersionPlan.installed(inv)?.packages.orEmpty()
                 return 409 to JSONObject()
                     .put("ok", false)
                     .put("error", "another version of this extension is installed; remove it first")
@@ -2238,15 +2348,26 @@ document.getElementById('api').textContent = checks.map(function(c){
                     .put("hint", "POST /ext/uninstall {\"id\":\"" + id + "\"} removes the installed version; retry /ext/install with the version you want")
                     .toString()
             }
-            Thread({
-                val r = LinuxExtensionBridge.install(ctx, ext, version)
-                if (r.ok) {
-                    notify(ctx, """{"title":"${ctx.getString(R.string.notif_ext_installed_title)}","body":"${ctx.getString(R.string.notif_ext_installed_body, ext.name)}"}""")
-                } else {
-                    Log.w(TAG, "ext install $id (linux): ${r.rawOutput.take(400)}")
-                    notify(ctx, """{"title":"${ctx.getString(R.string.notif_ext_failed_title)}","body":"${ext.name}: ${r.rawOutput.take(200).replace("\"", "'")}"}""")
-                }
-            }, "ext-install-linux-$id").apply { isDaemon = true; start() }
+            val token = ExtensionOperationCoordinator.begin(id, "linux", version)
+                ?: return 409 to """{"ok":false,"error":"already installing, poll /ext/list"}"""
+            try {
+                Thread({
+                    try {
+                        val r = LinuxExtensionBridge.install(ctx, ext, version, option = option)
+                        if (r.ok) {
+                            notify(ctx, """{"title":"${ctx.getString(R.string.notif_ext_installed_title)}","body":"${ctx.getString(R.string.notif_ext_installed_body, ext.name)}"}""")
+                        } else {
+                            Log.w(TAG, "ext install $id (linux): ${r.rawOutput.take(400)}")
+                            notify(ctx, """{"title":"${ctx.getString(R.string.notif_ext_failed_title)}","body":"${ext.name}: ${r.rawOutput.take(200).replace("\"", "'")}"}""")
+                        }
+                    } finally {
+                        ExtensionOperationCoordinator.end(id, token)
+                    }
+                }, "ext-install-linux-$id").apply { isDaemon = true; start() }
+            } catch (t: Throwable) {
+                ExtensionOperationCoordinator.end(id, token)
+                throw t
+            }
             return 202 to JSONObject()
                 .put("ok", true)
                 .put("state", "installing")

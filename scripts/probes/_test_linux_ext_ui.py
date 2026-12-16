@@ -164,11 +164,13 @@ def main():
     ok("linuxMode is lazy (survives activity recreate)",
        re.search(r"private val linuxMode[^\n]*by lazy", act) is not None)
     # 坑 2：曾经每行都调 apk info -v，20 行 = 20 次容器进程 → 页面卡死
-    ok("installed snapshot taken once in buildList",
-       "if (linuxMode) linuxInstalled = runCatching { pkgManager.installed() }" in act)
+    ok("installed snapshot taken once in loadLinuxSnapshot",
+       "private fun loadLinuxSnapshot()" in act and "readLinuxSnapshot()" in act and
+       "pkgManager.snapshot(" in act)
     # 坑 3：装完不刷新快照 → 状态点不更新
-    ok("snapshot refreshed after install",
-       act.count("linuxInstalled = runCatching { pkgManager.installed() }") >= 3)
+    ok("snapshot refreshed after install/remove/repair",
+       act.count("readLinuxSnapshot(force = true)") >= 1 and
+       "refreshLinuxSnapshotFromIo()" in act and "pkgManager.snapshot(force = force)" in act)
     # 坑 4：不可用条目曾经仍可点，得到 ERROR: unable to select packages
     # v1.10 结构变更：行内主操作由「一个 refs.action 按钮」改成三颗官方样式的
     # MaterialButton（tonal / filled / outlined 按状态显示其一，见 showAction）。

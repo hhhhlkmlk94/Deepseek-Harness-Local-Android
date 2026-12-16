@@ -1697,13 +1697,18 @@ class LinuxActivity : ThemedActivity() {
                 } else if (!EngineConfig.isFixedBaseLinuxRunner(runnerFile)) {
                     "✗ ${getString(R.string.linux_err_bad_runner)}"
                 } else {
-                    // ⚠️ 不能读 st.fileCount / st.rootfsBytes：status() 的 READY 分支
-                    // 刻意留空（那是两次全量目录遍历，冷启时会白等 300~500ms，
-                    // 见 LinuxEnvironmentManager.status 的注释）。数字在这里单独取，
-                    // 只在用户主动点「部署」时付这个代价 —— 否则永远显示 0。
-                    "✓ ${getString(R.string.linux_msg_deploy_ok)}\n" +
-                        "rootfs: ${st.rootfsVersion}\n" +
-                        "files: ${env.fileCount()}, ${env.diskUsage() / 1048576} MB"
+                    val probe = runner.probe(opt, force = true)
+                    if (!probe.ok) {
+                        "✗ ${getString(R.string.linux_err_runtime_probe, probe.detail)}"
+                    } else {
+                        // ⚠️ 不能读 st.fileCount / st.rootfsBytes：status() 的 READY 分支
+                        // 刻意留空（那是两次全量目录遍历，冷启时会白等 300~500ms，
+                        // 见 LinuxEnvironmentManager.status 的注释）。数字在这里单独取，
+                        // 只在用户主动点「部署」时付这个代价 —— 否则永远显示 0。
+                        "✓ ${getString(R.string.linux_msg_deploy_ok)}\n" +
+                            "rootfs: ${st.rootfsVersion}\n" +
+                            "files: ${env.fileCount()}, ${env.diskUsage() / 1048576} MB"
+                    }
                 }
             } else {
                 "✗ ${st.detail}"

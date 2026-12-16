@@ -207,12 +207,12 @@ def main():
     pm = strip_comments(pm_src)
 
     # ---- [A] distro dispatch ----
-    check('[A1] has isApt() dispatcher',
-          re.search(r'private\s+fun\s+isApt\s*\(\s*\)\s*:\s*Boolean', pm) is not None)
+    check('[A1] has target-aware isApt(option) dispatcher',
+          re.search(r'private\s+fun\s+isApt\s*\(\s*option\s*:\s*LinuxRootfsCatalog\.Option\s*\)\s*:\s*Boolean', pm) is not None)
     check('[A2] isApt checks pkgManager == APT',
           re.search(r'pkgManager\s*==\s*LinuxRootfsCatalog\.PackageManager\.APT', pm) is not None)
-    check('[A3] option() reads activeOption() fresh (no caching)',
-          re.search(r'fun\s+option\s*\(\s*\)\s*:\s*LinuxRootfsCatalog\.Option\s*=\s*env\.activeOption\s*\(\s*\)',
+    check('[A3] activeOption() reads activeOption() fresh (no caching)',
+          re.search(r'fun\s+activeOption\s*\(\s*\)\s*:\s*LinuxRootfsCatalog\.Option\s*=\s*env\.activeOption\s*\(\s*\)',
                     pm) is not None)
 
     # ---- [B] four public methods must dispatch ----
@@ -221,7 +221,8 @@ def main():
         check('[%s] fun %s exists' % (label, fn), body is not None)
         if body is None:
             continue
-        check('[%s] %s dispatches via isApt()' % (label, fn), 'isApt()' in body)
+        dispatched = ('snapshot(' in body) if fn == 'installed' else ('isApt(' in body)
+        check('[%s] %s dispatches via target-aware cache/package manager' % (label, fn), dispatched)
 
     # ---- [C] apt install must delegate to the two-step helper ----
     inst = body_of(pm, 'install') or ''
@@ -251,8 +252,8 @@ def main():
           'EM must call postInstallArgv(option); CAT must emit ["--configure", "-a"]')
 
     # ---- [D] installed() apt branch ----
-    ib = body_of(pm, 'installed') or ''
-    check('[D1] installed apt branch uses dpkg-query', 'dpkg-query' in ib)
+    ib = body_of(pm, 'snapshot') or ''
+    check('[D1] snapshot apt branch uses dpkg-query', 'dpkg-query' in ib)
     check('[D2] dpkg-query format string has Package and Version',
           'Package' in ib and 'Version' in ib)
     check('[D3] dpkg-query -f is one valid literal (TAB/newline as escapes)',
@@ -264,7 +265,7 @@ def main():
     check('[D4] apk dash parser stays in apk branch (two lastIndexOf, none in apt)',
           ib.count('lastIndexOf') == 2,
           'got %d' % ib.count('lastIndexOf'))
-    apt_part = ib.split('isApt()')[1].split('val r = runner.run')[0] if 'isApt()' in ib else ''
+    apt_part = ib.split('isApt(opt)')[1].split('val r = runner.run')[0] if 'isApt(opt)' in ib else ''
     check('[D4b] apt branch does not use dash-splitting',
           'lastIndexOf' not in apt_part)
 
@@ -274,7 +275,7 @@ def main():
 
     # ---- [F] refreshIndex must not fail under apt ----
     rib = body_of(pm, 'refreshIndex') or ''
-    check('[F1] refreshIndex returns success immediately under apt', 'isApt()' in rib)
+    check('[F1] refreshIndex returns success immediately under apt', 'isApt(opt)' in rib)
 
     # ---- [G] failure diagnostics ----
     check('[G1] has diagnose() helper',

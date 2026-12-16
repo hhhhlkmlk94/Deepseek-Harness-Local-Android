@@ -56,18 +56,35 @@ class LinuxPackageManager(private val ctx: Context) {
     private val runner = LinuxContainerRunner.get(ctx)
     private val env = LinuxEnvironmentManager.get(ctx)
 
-    /** 当前发行版（决定走 apk 还是 apt） */
-    private fun option(): LinuxRootfsCatalog.Option = env.activeOption()
+    /** 默认目标 = 当前激活发行版；调用方也可以显式传入另一个 rootfs。 */
+    private fun activeOption(): LinuxRootfsCatalog.Option = env.activeOption()
 
-    /** 是否 glibc/apt 系。每次现取，切发行版后立刻生效，不缓存。 */
-    private fun isApt(): Boolean =
-        option().pkgManager == LinuxRootfsCatalog.PackageManager.APT
+    private fun resolve(option: LinuxRootfsCatalog.Option?): LinuxRootfsCatalog.Option =
+        option ?: activeOption()
 
-    /** 已装包缓存（包名 -> 版本），避免每次遍历 `apk info -v` 的输出 */
-    private val installedCache = ConcurrentHashMap<String, String>()
+    /** 是否 glibc/apt 系。必须按目标判断，不能在切换发行版前后复用一套结果。 */
+    private fun isApt(option: LinuxRootfsCatalog.Option): Boolean =
+        option.pkgManager == LinuxRootfsCatalog.PackageManager.APT
 
-    @Volatile
-    private var lastIndexRefresh = 0L
+    /** 已装包快照。缓存按目标发行版的 rootfs 身份隔离，带短 TTL。 */
+    private val installedSnapshots = TargetScopedCache<String, InstalledSnapshot>(15_000L)
+
+    /** apk 索引刷新时间，同样按目标隔离（Alpine 的三个 flavor 共用一份 rootfs）。 */
+    private val lastIndexRefresh = ConcurrentHashMap<String, Long>()
+
+    private fun cacheKey(option: LinuxRootfsCatalog.Option): String = option.family.id
+
+    /** 目标 rootfs 被写操作或切换后清掉对应缓存，不波及其它发行版。 */
+    fun invalidate(option: LinuxRootfsCatalog.Option? = null) {
+        val opt = resolve(option)
+        installedSnapshots.remove(cacheKey(opt))
+        lastIndexRefresh.remove(cacheKey(opt))
+    }
+
+    fun invalidateAll() {
+        installedSnapshots.clear()
+        lastIndexRefresh.clear()
+    }
 
     /**
      * 包数据库串行锁 —— 实现与理由见 [LinuxPkgLock]。
@@ -84,6 +101,13 @@ class LinuxPackageManager(private val ctx: Context) {
         val ok: Boolean,
         val packages: List<String>,
         val rawOutput: String,
+    )
+
+    /** 一次已装包查询的结果；查询失败与「确实一个包都没有」必须可区分。 */
+    data class InstalledSnapshot(
+        val ok: Boolean,
+        val packages: Map<String, String>,
+        val error: String? = null,
     )
 
     /**
@@ -126,21 +150,31 @@ class LinuxPackageManager(private val ctx: Context) {
     fun refreshIndex(
         force: Boolean = false,
         onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option? = null,
     ): OpResult {
+        val opt = resolve(option)
+        val key = cacheKey(opt)
         // apt 系没有「apk 索引」这回事：`apt-get update` 由
         // installPackagesApt() 内部按需调用（它还会做「失败清 partial 再试一次」）。
         // 这里直接报成功，避免上层把「没有 apk」误当成索引刷新失败。
-        if (isApt()) return OpResult(true, emptyList(), "apt: index handled by installPackagesApt")
-        if (!force && System.currentTimeMillis() - lastIndexRefresh < INDEX_TTL_MS) {
+        if (isApt(opt)) return OpResult(true, emptyList(), "apt: index handled by installPackagesApt")
+        val last = lastIndexRefresh[key] ?: 0L
+        if (!force && System.currentTimeMillis() - last < INDEX_TTL_MS) {
             return OpResult(true, emptyList(), "index fresh (skipped)")
         }
         // ★执行前保一次代理：见 ensureDnsProxy() 的注释（启动竞态）。
         ensureDnsProxy()
         // ★写包数据库 → 必须持锁（见 dbLock 注释）
         val r = dbLock.withLock {
-            runner.run("/sbin/apk", listOf("update", "--no-progress"), 180_000, onLine = onLine)
+            runner.run(
+                "/sbin/apk",
+                listOf("update", "--no-progress"),
+                180_000,
+                onLine = onLine,
+                option = opt,
+            )
         }
-        if (r.ok) lastIndexRefresh = System.currentTimeMillis()
+        if (r.ok) lastIndexRefresh[key] = System.currentTimeMillis()
         // 失败时把 exitCode 与 stderr 一起打出来。原来只打 combined()，而
         // exitCode != 0 且两路输出都为空时（进程根本没起来、或 exec 被拒），
         // 日志只剩一条空尾巴 `apk update: ok=false` —— 看不出任何线索。
@@ -161,20 +195,22 @@ class LinuxPackageManager(private val ctx: Context) {
         packages: List<String>,
         timeoutMs: Long = 600_000L,
         onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option? = null,
     ): OpResult {
         if (packages.isEmpty()) return OpResult(true, emptyList(), "")
+        val opt = resolve(option)
         // ★apt 系（Ubuntu）不能走 apk：见类注释「必须跟随发行版」。
         //   委托给 installPackagesApt 的两步法，并把它的 raw 原样带回给 UI
         //   —— 那里面有 apt/dpkg 的真实报错，比一句 "apk add failed" 有用得多。
-        if (isApt()) {
-            val r = env.installPackagesApt(option(), packages, timeoutMs, onLine)
-            if (r.ok) installedCache.clear()
-            Log.i(TAG, "apt install ${packages.joinToString(",")}: ok=${r.ok}")
+        if (isApt(opt)) {
+            val r = env.installPackagesApt(opt, packages, timeoutMs, onLine)
+            invalidate(opt)
+            Log.i(TAG, "apt install ${packages.joinToString(",")}: ok=${r.ok} target=${opt.family.id}")
             return OpResult(r.ok, packages, r.raw)
         }
         // ★执行前保一次代理：见 ensureDnsProxy() 的注释。
         ensureDnsProxy()
-        if (!ensureIndex(onLine)) {
+        if (!ensureIndex(onLine, opt)) {
             // ensureIndex 内部已经把 apk 的真实输出打进了 refreshIndex 的日志；
             // 这里给用户的话必须带上「可能是 DNS」的方向，否则他只会去换镜像源。
             return OpResult(
@@ -202,6 +238,7 @@ class LinuxPackageManager(private val ctx: Context) {
                 listOf("add", "--no-progress", "--no-chown") + packages,
                 timeoutMs,
                 onLine = onLine,
+                option = opt,
             )
         }
         // ★真值判据是「包在不在」，不是 apk 的退出码。
@@ -217,10 +254,12 @@ class LinuxPackageManager(private val ctx: Context) {
         //
         //   若只看 r.ok，用户遇到的就是最糟的组合：软件明明装好了，
         //   界面却写 Install failed，他只会反复重试并以为扩展中心坏了。
-        val verified = if (r.ok) true else allInstalled(packages)
+        // 即使退出码/验证表明只完成了一部分，目标 rootfs 的包数据库也已经变化；
+        // 先清缓存，下一次快照会给出真实状态。
+        invalidate(opt)
+        val verified = if (r.ok) true else allInstalled(packages, opt)
         if (verified) {
-            installedCache.clear()
-            healPackageFiles(packages)
+            healPackageFiles(packages, opt)
             // 不再做「把绝对符号链接改成相对」那一步。
             //
             // 曾经的假设是：容器没有 chroot，绝对链接会被内核按宿主根解析。
@@ -307,8 +346,8 @@ class LinuxPackageManager(private val ctx: Context) {
      *
      * 全程静默兜错：这是一步**修补**，不该让本来成功的装包变红。
      */
-    private fun healPackageFiles(packages: List<String>) {
-        val root = runCatching { env.rootfsDir() }.getOrNull() ?: return
+    private fun healPackageFiles(packages: List<String>, option: LinuxRootfsCatalog.Option) {
+        val root = runCatching { env.rootfsDir(option) }.getOrNull() ?: return
         // ① 补 x 位 —— 纯 App 域操作，无条件做（代价只是几次 listFiles）
         val fixed = runCatching { RootfsModes.repairExecBits(root) }.getOrDefault(0)
         if (fixed > 0) {
@@ -358,13 +397,14 @@ class LinuxPackageManager(private val ctx: Context) {
             // 不 del 直接 add 是幂等跳过 —— 头文件永远不会补上。真机实测如此。
             runCatching {
                 dbLock.withLock {
-                    runner.run("/sbin/apk", listOf("del", "musl-dev"), 120_000)
+                    runner.run("/sbin/apk", listOf("del", "musl-dev"), 120_000, option = option)
                 }
                 dbLock.withLock {
                     runner.run(
                         "/sbin/apk",
                         listOf("add", "--no-progress", "--no-chown", "musl-dev"),
                         300_000,
+                        option = option,
                     )
                 }
             }.onFailure { Log.w(TAG, "re-add musl-dev failed: " + it.message) }
@@ -402,8 +442,8 @@ class LinuxPackageManager(private val ctx: Context) {
      * `P:nodejs` / `V:22.23.4-r0`（`P:` = 包名，`V:` = 版本）。
      * 只需要 `P:` 行。
      */
-    private fun allInstalled(packages: List<String>): Boolean = runCatching {
-        val db = java.io.File(env.rootfsDir(), "lib/apk/db/installed")
+    private fun allInstalled(packages: List<String>, option: LinuxRootfsCatalog.Option): Boolean = runCatching {
+        val db = java.io.File(env.rootfsDir(option), "lib/apk/db/installed")
         if (!db.isFile) return@runCatching false
         val present = HashSet<String>()
         db.bufferedReader().useLines { lines ->
@@ -422,9 +462,11 @@ class LinuxPackageManager(private val ctx: Context) {
         packages: List<String>,
         timeoutMs: Long = 180_000L,
         onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option? = null,
     ): OpResult {
         if (packages.isEmpty()) return OpResult(true, emptyList(), "")
-        if (isApt()) {
+        val opt = resolve(option)
+        if (isApt(opt)) {
             // v1.7.13：-o dpkg::options=--force-not-root 让 apt 调起的 dpkg 也按
             // 非 root 运行 —— 容器按 App uid 跑，不加这条 apt-get remove 会报
             // requested operation requires superuser privilege。真机实证同装包路径。
@@ -434,89 +476,111 @@ class LinuxPackageManager(private val ctx: Context) {
                 timeoutMs,
                 skipReady = true,
                 onLine = onLine,
+                option = opt,
             )
-            if (r.ok) installedCache.clear()
+            invalidate(opt)
             return OpResult(r.ok, packages, r.combined())
         }
         // ★写包数据库 → 必须持锁（同上）
         val r = dbLock.withLock {
-            runner.run("/sbin/apk", listOf("del") + packages, timeoutMs, onLine = onLine)
+            runner.run(
+                "/sbin/apk",
+                listOf("del") + packages,
+                timeoutMs,
+                onLine = onLine,
+                option = opt,
+            )
         }
-        if (r.ok) installedCache.clear()
+        invalidate(opt)
         return OpResult(r.ok, packages, r.combined())
     }
 
     /**
      * 已安装的包（包名 -> 版本）。
      *
-     * 用 `apk info -v` 而不是 `apk info`：后者只给包名，前者形如
-     * `nodejs-22.23.4-r0`，需要切掉末尾两段（`-<ver>-r<n>`）才能得到包名。
+     * 每次查询都带目标发行版身份：缓存为空是合法结果（新 rootfs 确实一个包都没装），
+     * 查询失败则返回 ok=false 的 [InstalledSnapshot]，由调用方显示错误而不是伪装成空表。
      */
-    fun installed(): Map<String, String> {
-        // ★v1.7.12：空结果**不进缓存**。
-        //
-        // 旧写法是 `if (installedCache.isNotEmpty()) return installedCache`，看似无害，
-        // 但配合「查询失败时也返回同一个缓存对象」就成了毒药：容器还没就绪 / 引擎刚
-        // 切模式 / apk 命令超时，第一次查询会拿到空表并把它当结果写进缓存 —— 之后
-        // 只要缓存还是空，每次调用都返回空 Map，扩展中心于是**永久**显示「都没装」，
-        // 只有进程重启才恢复。用户看到的正是「刚装好的扩展又提示可以安装」。
-        //
-        // 现在空表一律视为「不可信的一次查询」：不缓存、下次重查。代价是容器真的
-        // 什么都没装时会重复 fork apk，但那种情况只在全新 rootfs 上出现，可以接受。
-        if (installedCache.isNotEmpty()) return installedCache
-        // ★apt 系必须换查询工具：Ubuntu 里没有 apk，`apk info -v` 恒失败，
-        //   于是「已装了什么」永远是空 —— 扩展中心会一直显示未安装，用户以为
-        //   装失败了。dpkg-query 的输出格式是
-        //       nodejs	18.19.1+dfsg-6ubuntu5
-        //   （包名与版本用 TAB 分隔），和 apk 的 `nodejs-22.23.4-r0` 完全不同，
-        //   所以解析必须分开写，不能共用一套切横线的逻辑。
-        if (isApt()) {
+    fun snapshot(
+        option: LinuxRootfsCatalog.Option? = null,
+        force: Boolean = false,
+    ): InstalledSnapshot {
+        val opt = resolve(option)
+        val key = cacheKey(opt)
+        if (!force) installedSnapshots.get(key)?.let { return it }
+        val map = ConcurrentHashMap<String, String>()
+        if (isApt(opt)) {
             val rq = runner.run(
                 "/usr/bin/dpkg-query",
-                listOf("-W", "-f=\${Package}\t\${Version}\n"),
+                listOf("-W", "-f=\${db:Status-Abbrev}\t\${Package}\t\${Version}\n"),
                 60_000,
                 skipReady = true,
+                option = opt,
             )
-            if (rq.ok) {
-                rq.stdout.lines().forEach { line ->
-                    val t = line.trim()
-                    if (t.isEmpty()) return@forEach
-                    val tab = t.indexOf('	')
-                    if (tab <= 0) return@forEach
-                    installedCache[t.substring(0, tab)] = t.substring(tab + 1)
+            if (!rq.ok) {
+                return InstalledSnapshot(
+                    false,
+                    emptyMap(),
+                    "dpkg-query failed rc=${rq.exitCode}: ${rq.combined().take(400)}",
+                )
+            }
+            rq.stdout.lineSequence().forEach { line ->
+                val parts = line.split('\t')
+                if (parts.size >= 3 && parts[0].trim().startsWith("ii")) {
+                    val name = parts[1].trim()
+                    if (name.isNotEmpty()) map[name] = parts[2].trim()
                 }
             }
-            Log.i(TAG, "dpkg installed packages: ${installedCache.size}")
-            return installedCache
+            Log.i(TAG, "dpkg installed packages: ${map.size} target=${key}")
+        } else {
+            val r = runner.run("/sbin/apk", listOf("info", "-v"), 60_000, option = opt)
+            if (!r.ok) {
+                return InstalledSnapshot(
+                    false,
+                    emptyMap(),
+                    "apk info failed rc=${r.exitCode}: ${r.combined().take(400)}",
+                )
+            }
+            r.stdout.lineSequence().forEach { line ->
+                val s = line.trim()
+                if (s.isEmpty()) return@forEach
+                // nodejs-22.23.4-r0 -> name=nodejs, ver=22.23.4
+                val lastDash = s.lastIndexOf('-')
+                if (lastDash <= 0) return@forEach
+                val beforeRev = s.substring(0, lastDash)
+                val secondDash = beforeRev.lastIndexOf('-')
+                if (secondDash <= 0) return@forEach
+                val name = beforeRev.substring(0, secondDash)
+                val ver = beforeRev.substring(secondDash + 1)
+                map[name] = ver
+            }
+            Log.i(TAG, "apk installed packages: ${map.size} target=${key}")
         }
-        val r = runner.run("/sbin/apk", listOf("info", "-v"), 60_000)
-        if (!r.ok) return emptyMap()
-        r.stdout.lines().forEach { line ->
-            val s = line.trim()
-            if (s.isEmpty()) return@forEach
-            // nodejs-22.23.4-r0 -> name=nodejs, ver=22.23.4
-            val lastDash = s.lastIndexOf('-')
-            if (lastDash <= 0) return@forEach
-            val beforeRev = s.substring(0, lastDash)
-            val secondDash = beforeRev.lastIndexOf('-')
-            if (secondDash <= 0) return@forEach
-            val name = beforeRev.substring(0, secondDash)
-            val ver = beforeRev.substring(secondDash + 1)
-            installedCache[name] = ver
-        }
-        Log.i(TAG, "apk installed packages: ${installedCache.size}")
-        return installedCache
+        val snap = InstalledSnapshot(true, map)
+        installedSnapshots.put(key, snap)
+        return snap
     }
 
+    fun installed(
+        option: LinuxRootfsCatalog.Option? = null,
+        force: Boolean = false,
+    ): Map<String, String> = snapshot(option, force).packages
+
     /** 搜索可用包（`apk search`，按名字匹配） */
-    fun search(keyword: String, limit: Int = 30): List<String> {
+    fun search(
+        keyword: String,
+        limit: Int = 30,
+        option: LinuxRootfsCatalog.Option? = null,
+    ): List<String> {
         if (keyword.isBlank()) return emptyList()
-        if (isApt()) {
+        val opt = resolve(option)
+        if (isApt(opt)) {
             val ra = runner.run(
                 "/usr/bin/apt-cache",
                 listOf("search", keyword),
                 60_000,
                 skipReady = true,
+                option = opt,
             )
             if (!ra.ok) return emptyList()
             // apt-cache 输出 `name - description`，只取包名
@@ -525,7 +589,7 @@ class LinuxPackageManager(private val ctx: Context) {
                 .filter { it.isNotEmpty() }
                 .take(limit)
         }
-        val r = runner.run("/sbin/apk", listOf("search", "-q", keyword), 60_000)
+        val r = runner.run("/sbin/apk", listOf("search", "-q", keyword), 60_000, option = opt)
         if (!r.ok) return emptyList()
         return r.stdout.lines()
             .map { it.trim() }
@@ -534,7 +598,8 @@ class LinuxPackageManager(private val ctx: Context) {
     }
 
     /** 某个包是否已装 */
-    fun isInstalled(pkg: String): Boolean = installed().containsKey(pkg)
+    fun isInstalled(pkg: String, option: LinuxRootfsCatalog.Option? = null): Boolean =
+        installed(option).containsKey(pkg)
 
     /**
      * 给失败输出加一段**可操作**的诊断。
@@ -572,15 +637,20 @@ class LinuxPackageManager(private val ctx: Context) {
     }
 
     /** 包索引是否可用（过期则刷新） */
-    private fun ensureIndex(onLine: ((String) -> Unit)? = null): Boolean {
-        if (lastIndexRefresh > 0 || installed().isNotEmpty()) {
+    private fun ensureIndex(
+        onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option,
+    ): Boolean {
+        val key = cacheKey(option)
+        val last = lastIndexRefresh[key] ?: 0L
+        if (last > 0 || installed(option).isNotEmpty()) {
             // 已经有索引痕迹（装过东西）通常说明索引用过；TTL 到了再刷
-            if (System.currentTimeMillis() - lastIndexRefresh < INDEX_TTL_MS) return true
+            if (last > 0 && System.currentTimeMillis() - last < INDEX_TTL_MS) return true
         }
         // onLine 必须透传：索引刷新在装包之前，`apk update` 的下载进度
         // 恰恰是最长的一段等待（实测首次 27MB / 8s，慢网更久）。漏传的话
         // 用户在进度窗里只能看到空白，直到真正开始装包才突然有输出。
-        return refreshIndex(force = lastIndexRefresh == 0L, onLine = onLine).ok
+        return refreshIndex(force = last == 0L, onLine = onLine, option = option).ok
     }
 
     /**
@@ -592,8 +662,10 @@ class LinuxPackageManager(private val ctx: Context) {
      * - gcc/g++/make   约 74MB
      * - git            约 15MB
      */
-    fun installDevToolbox(timeoutMs: Long = 900_000L): OpResult =
-        install(listOf("nodejs", "git", "make"), timeoutMs)
+    fun installDevToolbox(
+        timeoutMs: Long = 900_000L,
+        option: LinuxRootfsCatalog.Option? = null,
+    ): OpResult = install(listOf("nodejs", "git", "make"), timeoutMs, option = option)
 
     companion object {
         private const val TAG = "LinuxPkg"

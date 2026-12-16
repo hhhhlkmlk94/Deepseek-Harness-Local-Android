@@ -48,7 +48,7 @@ PROV = read("app/src/main/java/app/dsh/mobile/engine/ProfilePluginProvisioner.kt
 print("=== A. 装包成功判据不再依赖 apk 进程 ===")
 
 # A1 函数体里不能再出现 apk info -e
-m = re.search(r"private fun allInstalled\(packages: List<String>\): Boolean =(.*?)\n\n",
+m = re.search(r"private fun allInstalled\(packages: List<String>(?:, option: LinuxRootfsCatalog\.Option)?\): Boolean =(.*?)\n\n",
               PKG, re.S)
 body = m.group(1) if m else ""
 ok("A1 allInstalled 不再调 apk info -e",

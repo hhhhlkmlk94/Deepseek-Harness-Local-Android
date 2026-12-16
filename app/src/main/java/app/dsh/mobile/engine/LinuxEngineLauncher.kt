@@ -264,6 +264,16 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // ★基础包**不在这里装**：ensureDeployed() 已在部署阶段同步装完并写
         // `.dsh-bootstrap` 标记。冷启路径只做纯本地判断，一次联网都不做。
         // 详见 LinuxContainerRunner.ensureReady() 里同一段注释的代价说明。
+        //
+        // 文件检查不是可运行性证明（issue #125：文件齐全却 rc=139）。最后启动
+        // 一次最小 guest 命令；成功结果按 loader 摘要 + rootfs 版本缓存，失败结果
+        // 只短时缓存，避免 UI 刷新反复触发超时。
+        val probe = runCatching { LinuxContainerRunner.get(ctx).probe(option) }.getOrNull()
+        if (probe == null || !probe.ok) {
+            return Readiness.Unavailable(
+                ctx.getString(R.string.linux_err_runtime_probe, probe?.detail ?: "container probe failed"),
+            )
+        }
         return Readiness.Ready(st)
     }
 

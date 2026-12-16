@@ -123,23 +123,19 @@ def main():
 
     print("\n[B] Linux 检测只能问包数据库，且与行标签同源")
     if lh is not None:
-        ok("pkgManager.installed()" in lh or "pkgManager.installed()" in act,
-           "[B1] queries pkgManager.installed() (apk/dpkg database)",
-           "must not rely on MARKER files")
-        # v1.7.12：健康检查与行标签必须**同一个入口**（现在是 stateOf() →
-        # ExtensionVersionPlan 的条目级判定）。旧断言锁的是 LinuxExtensionBridge.state(，
-        # 而那个函数的语义是「选中的那一版装没装」，正是这次要修的 bug 来源。
-        ok("stateOf(it)" in lh or "stateOf(" in lh,
-           "[B2] uses stateOf() — the exact same entry-level judge as the row labels",
+        ok("pkgManager.snapshot(" in act,
+           "[B1] queries pkgManager.snapshot() (apk/dpkg database with error state)",
+           "must not rely on MARKER files or swallow query failures")
+        ok("LinuxExtensionBridge.health(" in act and "fun linuxHealthOnIo" in act,
+           "[B2] health dialog and row rendering share the unified health model",
            "dialog and row would otherwise contradict each other")
-        ok("linuxFamily" in lh,
-           "[B3] passes linuxFamily (distro-aware)")
+        ok("target.family" in act or "linuxFamily" in act,
+           "[B3] passes a distro-aware family")
         ok("manager.checkHealth()" not in lh,
            "[B4] does NOT call manager.checkHealth()",
            "that is the Termux MARKER-based checker")
-        # 三态口径：可用 vs 不完整
-        ok("ACTIVATED" in lh and "DOWNLOADED" in lh,
-           "[B5] distinguishes healthy (ACTIVATED) from partial (DOWNLOADED)")
+        ok("it.installed" in lh and "it.ok" in lh and "LinuxHealth" in act,
+           "[B5] distinguishes installed/broken and reports partial/missing-bin details")
 
     print("\n[C] Linux 的「修复」不能走 Termux 队列")
     if lh is not None:

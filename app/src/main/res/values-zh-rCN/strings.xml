@@ -1522,6 +1522,12 @@
     <string name="ext_linux_state_installed">已安装</string>
     <string name="ext_linux_state_partial">部分安装</string>
     <string name="ext_linux_state_unavailable">此处不可用</string>
+    <string name="ext_linux_state_query_failed">状态查询失败</string>
+    <string name="linux_err_runtime_probe">容器运行时自检失败：%1$s</string>
+    <string name="ext_linux_query_failed">容器包查询失败：%1$s</string>
+    <string name="ext_linux_missing_packages">缺少软件包：%1$s</string>
+    <string name="ext_linux_missing_bins">缺少命令：%1$s</string>
+    <string name="ext_operation_busy">%1$s 仍有操作在进行中</string>
     <string name="ext_state_linux_only">仅 Linux 模式</string>
     <string name="ext_state_linux_only_hint">该扩展仅在 Linux 容器模式下可用。切换到 Linux 模式后即可安装。</string>
     <string name="ext_state_needs_root">需要 Root</string>

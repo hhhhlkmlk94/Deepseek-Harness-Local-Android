@@ -259,6 +259,8 @@ for tbl, label in (("ALPINE_UNAVAILABLE", "Alpine"), ("UBUNTU_UNAVAILABLE", "Ubu
         used = set()
         for it in cat["items"]:
             used |= set(it["packages"])
+            for v in it.get("versions", []):
+                used |= set(v.get("packages", []))
         dangling = [k for k in keys if k not in used]
         ok("%s 里没有闲置 key（每个都被某条目用到）" % tbl, not dangling, str(dangling))
 

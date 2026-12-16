@@ -169,6 +169,20 @@ object LinuxExtensionBridge {
         // Termux 的 openjdk-17 是 JDK;Ubuntu 的主包是 openjdk-17-jdk
         "openjdk-17" to listOf("openjdk-17-jdk"),
         "openjdk-21" to listOf("openjdk-21-jdk"),
+        // 多版本目录里的包名沿用 Alpine/Termux 形态（openjdk17），noble 实际包名
+        // 都带连字符。版本胶囊切换后必须走同一张映射表，否则会把 openjdk17 原样
+        // 透传给 apt，报 Unable to locate package。
+        "openjdk8" to listOf("openjdk-8-jdk"),
+        "openjdk11" to listOf("openjdk-11-jdk"),
+        "openjdk17" to listOf("openjdk-17-jdk"),
+        "openjdk21" to listOf("openjdk-21-jdk"),
+        // PHP 在 noble 只有 8.3；8.2/8.4 在 UBUNTU_UNAVAILABLE 中明确标记。
+        "php83" to listOf("php8.3"),
+        // clang 在 noble 按连字符命名；15..18 存在，19/20 不存在。
+        "clang15" to listOf("clang-15"),
+        "clang16" to listOf("clang-16"),
+        "clang17" to listOf("clang-17"),
+        "clang18" to listOf("clang-18"),
         // Termux 的 ndk-sysroot（bionic）在 glibc 下对应 libc6-dev
         "ndk-sysroot" to listOf("libc6-dev"),
         // Termux 的 readline 含头文件与静态库,对应 Debian 系的 -dev 包
@@ -331,6 +345,12 @@ object LinuxExtensionBridge {
         // 「本发行版无此独立包」正是本表的语义，而空映射会被表自洽断言判红。
         "mono-libs" to
             "mono-libs has no separate package on Ubuntu; mono-complete already ships the libraries",
+        // 多版本条目：noble 的仓库快照只有这些版本。明确列为不可用，避免用户
+        // 选中一个不存在的版本后才在 apt 输出里看到 Unable to locate package。
+        "php82" to "PHP 8.2 is not packaged by Ubuntu 24.04 (available version: 8.3)",
+        "php84" to "PHP 8.4 is not packaged by Ubuntu 24.04 (available version: 8.3)",
+        "clang19" to "clang 19 is not packaged by Ubuntu 24.04 (available versions: 15-18)",
+        "clang20" to "clang 20 is not packaged by Ubuntu 24.04 (available versions: 15-18)",
     )
 
     /**
@@ -417,6 +437,7 @@ object LinuxExtensionBridge {
     fun unavailableReason(
         ext: ExtensionManager.Extension,
         family: LinuxRootfsCatalog.Family,
+        versionId: String? = null,
     ): String? {
         val map = distroMap(family)
         map.itemUnavailable[ext.id]?.let { return it }
@@ -424,8 +445,18 @@ object LinuxExtensionBridge {
             // APK 型扩展与 Linux 无关：它本来就是装一个 Android 应用
             return null
         }
-        if (packagesOf(ext.packages, family).isEmpty()) {
-            return "none of its packages exist in the ${label(family)} repositories"
+        val requested = if (versionId.isNullOrBlank()) {
+            ext.packages
+        } else {
+            ext.versions.firstOrNull { it.id == versionId }?.packages
+                ?: return "unknown version: $versionId"
+        }
+        if (packagesOf(requested, family).isEmpty()) {
+            return if (versionId.isNullOrBlank()) {
+                "none of its packages exist in the ${label(family)} repositories"
+            } else {
+                "version $versionId has no packages in the ${label(family)} repositories"
+            }
         }
         return null
     }
@@ -439,10 +470,16 @@ object LinuxExtensionBridge {
     fun partialNote(
         ext: ExtensionManager.Extension,
         family: LinuxRootfsCatalog.Family,
+        versionId: String? = null,
     ): String? {
         if (ext.apkUrl.isNotBlank()) return null
         val map = distroMap(family)
-        val missing = ext.packages.filter { map.unavailable.containsKey(it) }
+        val requested = if (versionId.isNullOrBlank()) {
+            ext.packages
+        } else {
+            ext.versions.firstOrNull { it.id == versionId }?.packages ?: return "unknown version: $versionId"
+        }
+        val missing = requested.filter { map.unavailable.containsKey(it) }
         if (missing.isEmpty()) return null
         return missing.joinToString(", ")
     }
@@ -491,9 +528,11 @@ object LinuxExtensionBridge {
         ext: ExtensionManager.Extension,
         versionId: String? = null,
         onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option? = null,
     ): LinuxPackageManager.OpResult {
-        val family = activeFamily(ctx)
-        unavailableReason(ext, family)?.let {
+        val target = option ?: LinuxRootfsCatalog.active(ctx)
+        val family = target.family
+        unavailableReason(ext, family, versionId)?.let {
             return LinuxPackageManager.OpResult(false, emptyList(), "unavailable: $it")
         }
         if (!versionId.isNullOrBlank() && ext.versions.none { it.id == versionId }) {
@@ -511,7 +550,7 @@ object LinuxExtensionBridge {
             "installing ${ext.id}${versionId?.let { ":$it" } ?: ""} on ${label(family)} " +
                 "as ${pkgs.joinToString(" ")}",
         )
-        return LinuxPackageManager.get(ctx).install(pkgs, onLine = onLine)
+        return LinuxPackageManager.get(ctx).install(pkgs, onLine = onLine, option = target)
     }
 
     fun remove(
@@ -519,14 +558,16 @@ object LinuxExtensionBridge {
         ext: ExtensionManager.Extension,
         versionId: String? = null,
         onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option? = null,
     ): LinuxPackageManager.OpResult {
-        val family = activeFamily(ctx)
+        val target = option ?: LinuxRootfsCatalog.active(ctx)
+        val family = target.family
         val pkgs = resolvePackages(ext, versionId, family)
             ?: return LinuxPackageManager.OpResult(false, emptyList(), "unknown version")
         if (pkgs.isEmpty()) {
             return LinuxPackageManager.OpResult(false, emptyList(), "no packages to remove")
         }
-        return LinuxPackageManager.get(ctx).remove(pkgs, onLine = onLine)
+        return LinuxPackageManager.get(ctx).remove(pkgs, onLine = onLine, option = target)
     }
 
     /**
@@ -632,6 +673,92 @@ object LinuxExtensionBridge {
     ): String? = ExtensionVersionPlan
         .installed(inventory(ctx, ext, installed, family), prefer)
         ?.versionId
+
+    /**
+     * 容器扩展的统一健康视图（扩展中心 UI、/ext/check 和修复共用）。
+     * 包状态与主程序探测分开记录；partial 时 missingPackages 指向实际半装版本。
+     */
+    data class LinuxHealth(
+        val ext: ExtensionManager.Extension,
+        val entry: EntryState,
+        val installedVersionId: String?,
+        val repairVersionId: String?,
+        val missingPackages: List<String>,
+        val missingBins: List<String>,
+    ) {
+        val installed: Boolean get() = entry != EntryState.NONE
+        val ok: Boolean get() = entry == EntryState.COMPLETE && missingBins.isEmpty()
+    }
+
+    /**
+     * 只读健康清点。missingBins 是已经探测到的缺失主程序（由 [probeMissingBins] 计算）。
+     * 修复目标固定为实际装着的版本或部分安装的那一版，不跟当前胶囊选择漂移。
+     */
+    fun health(
+        catalog: List<ExtensionManager.Extension>,
+        family: LinuxRootfsCatalog.Family,
+        installed: Map<String, String>,
+        missingBins: Map<String, List<String>> = emptyMap(),
+    ): List<LinuxHealth> = catalog.map { ext ->
+        val inv = ExtensionVersionPlan.inventory(
+            defaultPackages = packagesOf(ext.packages, family),
+            versions = ext.versions.map { it.id to packagesOf(it.packages, family) },
+            installed = installed,
+        )
+        val entry = ExtensionVersionPlan.state(inv)
+        val complete = ExtensionVersionPlan.installed(inv)
+        val partial = ExtensionVersionPlan.partial(inv)
+        val target = if (entry == EntryState.PARTIAL) partial else complete
+        val missing = if (entry == EntryState.PARTIAL && partial != null) {
+            ExtensionVersionPlan.missingPackages(partial.packages, installed)
+        } else emptyList()
+        LinuxHealth(
+            ext = ext,
+            entry = entry,
+            installedVersionId = complete?.versionId,
+            repairVersionId = target?.versionId,
+            missingPackages = missing,
+            missingBins = missingBins[ext.id].orEmpty(),
+        )
+    }
+
+    /**
+     * 在容器里一次 shell 调用探测已装条目的声明主程序。仅在 package 层已完整时探测，
+     * 失败（容器暂时不可用）返回空表，不把系统故障误记成扩展损坏。
+     */
+    fun probeMissingBins(
+        ctx: Context,
+        catalog: List<ExtensionManager.Extension>,
+        family: LinuxRootfsCatalog.Family,
+        installed: Map<String, String>,
+        option: LinuxRootfsCatalog.Option? = null,
+    ): Map<String, List<String>> {
+        val wanted = LinkedHashMap<String, MutableList<String>>()
+        for (h in health(catalog, family, installed).filter { it.entry == EntryState.COMPLETE }) {
+            for (bin in h.ext.bins) {
+                if (bin.matches(Regex("[A-Za-z0-9._+-]+"))) {
+                    wanted.getOrPut(bin) { mutableListOf() }.add(h.ext.id)
+                }
+            }
+        }
+        if (wanted.isEmpty()) return emptyMap()
+        val script = wanted.keys.joinToString(" ") { b ->
+            "command -v '$b' >/dev/null 2>&1 || echo '$b'"
+        }
+        val r = LinuxContainerRunner.get(ctx).run(
+            "/bin/sh",
+            listOf("-c", script),
+            40_000L,
+            option = option,
+        )
+        if (!r.ok) return emptyMap()
+        val missingBins = r.stdout.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val out = LinkedHashMap<String, MutableList<String>>()
+        for (bin in missingBins) {
+            wanted[bin]?.forEach { id -> out.getOrPut(id) { mutableListOf() }.add(bin) }
+        }
+        return out.mapValues { it.value.toList() }
+    }
 
     /** 该条目已装包 / 总包数，供 UI 显示「2/3 装好」这种细节 */
     fun installProgress(

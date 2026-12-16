@@ -3,6 +3,7 @@ package app.dsh.mobile.engine
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
@@ -92,16 +93,23 @@ class LinuxContainerRunner(private val ctx: Context) {
          * 抛异常会被吞掉并继续读流，不会中断子进程。
          */
         onLine: ((String) -> Unit)? = null,
+        /**
+         * 本次命令作用的目标发行版。null = 当前激活的发行版。
+         *
+         * 务必显式传入它：部署 / 修复非当前发行版时，底层仍会使用调用方
+         * 指定的 rootfs，而不是在操作中途跟着 active 指针漂到另一套环境。
+         */
+        option: LinuxRootfsCatalog.Option? = null,
     ): Result {
-        if (!skipReady && !ensureReady()) {
+        val target = option ?: env.activeOption()
+        if (!skipReady && !ensureReady(target)) {
             return Result(-2, "", "Linux environment not ready (rootfs deploy failed)")
         }
 
-        // 动态链接器必须跟随**当前发行版**：Alpine 用 musl 的 ld-musl-*，
+        // 动态链接器必须跟随**目标发行版**：Alpine 用 musl 的 ld-musl-*，
         // glibc 用 ld-linux-*。传错的话容器连第一个程序都起不来
         // （musl interp 加载 glibc 二进制报 "LOADER: preload FAIL"）。
-        val option = env.activeOption()
-        val rootfs = env.rootfsDir(option)
+        val rootfs = env.rootfsDir(target)
         val argv = when (Sandbox.resolve(ctx)) {
             // ★有 root 时走内核原生 chroot：没有 seccomp filter、没有 SIGSYS
             //   路径翻译，实测 stat 快 3.6×、open 快 1.9×（见 LinuxSandbox 的
@@ -120,7 +128,7 @@ class LinuxContainerRunner(private val ctx: Context) {
                     // 「探测通过但真用的时候权限没了」的竞态。
                     Log.w(TAG, "chroot arg build failed at exec time — falling back to seccomp")
                     buildList {
-                        addAll(EngineConfig.linuxContainerArgv(ctx, rootfs, option.interpPath))
+                        addAll(EngineConfig.linuxContainerArgv(ctx, rootfs, target.interpPath))
                         add(guestPath)
                         addAll(args)
                     }
@@ -130,13 +138,13 @@ class LinuxContainerRunner(private val ctx: Context) {
                 }
             }
             Sandbox.SECCOMP -> buildList {
-                addAll(EngineConfig.linuxContainerArgv(ctx, rootfs, option.interpPath))
+                addAll(EngineConfig.linuxContainerArgv(ctx, rootfs, target.interpPath))
                 add(guestPath)
                 addAll(args)
             }
         }
         val t0 = System.currentTimeMillis()
-        return exec(argv, timeoutMs, workdir, extraEnv, stdin, onLine)
+        return exec(argv, timeoutMs, workdir, extraEnv, stdin, onLine, rootfs)
             .copy(durationMs = System.currentTimeMillis() - t0)
     }
 
@@ -152,7 +160,8 @@ class LinuxContainerRunner(private val ctx: Context) {
         timeoutMs: Long = 60_000L,
         workdir: String? = null,
         extraEnv: List<String> = emptyList(),
-    ): Result = run("/bin/sh", listOf("-c", script), timeoutMs, workdir, extraEnv)
+        option: LinuxRootfsCatalog.Option? = null,
+    ): Result = run("/bin/sh", listOf("-c", script), timeoutMs, workdir, extraEnv, option = option)
 
     /**
      * 在容器内执行 argv 并收集输出。
@@ -169,6 +178,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         extraEnv: List<String>,
         stdin: String?,
         onLine: ((String) -> Unit)? = null,
+        rootfs: File,
     ): Result {
         var permit = false
         return try {
@@ -192,7 +202,7 @@ class LinuxContainerRunner(private val ctx: Context) {
                     "concurrency limit reached (waited ${waitMs}ms, >${SEM.availablePermits()} container processes)",
                 )
             }
-            doExec(argv, timeoutMs, workdir, extraEnv, stdin, onLine)
+            doExec(argv, timeoutMs, workdir, extraEnv, stdin, onLine, rootfs)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             Result(-4, "", "interrupted: ${e.message}")
@@ -208,6 +218,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         extraEnv: List<String>,
         stdin: String?,
         onLine: ((String) -> Unit)? = null,
+        rootfs: File,
     ): Result {
         val pb = ProcessBuilder(argv)
         pb.redirectErrorStream(false)
@@ -283,7 +294,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         }
         if (workdir != null) {
             // 宿主要能看到这个目录才能真正设 cwd：rootfs 内路径 → 宿主路径
-            val hostDir = File(env.rootfsDir(), workdir.trimStart('/'))
+            val hostDir = File(rootfs, workdir.trimStart('/'))
             if (hostDir.isDirectory) pb.directory(hostDir)
         }
 
@@ -400,6 +411,106 @@ class LinuxContainerRunner(private val ctx: Context) {
         f.getInt(proc)
     }.getOrNull()
 
+    // ==================== 运行时探针 ====================
+
+    /** 一次真实容器启动的结果；与文件型 readiness 分开，避免把「已部署」误报成「可运行」。 */
+    data class RuntimeProbe(
+        val ok: Boolean,
+        val exitCode: Int,
+        val detail: String,
+        val durationMs: Long,
+        val cached: Boolean = false,
+    )
+
+    /**
+     * 真正启动一次最小 guest 命令（/bin/sh -c 'exit 0'）。
+     *
+     * 成功结果按 loader 摘要 + rootfs 版本 + 目标发行版缓存 5 分钟；失败只缓存
+     * 15 秒，避免 UI 刷新反复触发 8 秒超时，同时让修复后的第一次检查尽快恢复。
+     */
+    fun probe(option: LinuxRootfsCatalog.Option? = null, force: Boolean = false): RuntimeProbe {
+        val target = option ?: env.activeOption()
+        val st = env.status(target)
+        if (st.state != LinuxEnvironmentManager.State.READY) {
+            return RuntimeProbe(false, -2, st.detail.ifBlank { "rootfs state=${st.state}" }, 0L)
+        }
+        val runner = EngineConfig.deployLinuxRunner(ctx)
+            ?: return RuntimeProbe(false, -2, "Linux runner missing from APK", 0L)
+        if (!EngineConfig.isFixedBaseLinuxRunner(runner)) {
+            return RuntimeProbe(false, -2, "Linux runner is not a fixed-base ET_EXEC", 0L)
+        }
+        val key = buildString {
+            append(target.family.id).append('|')
+            append(target.flavor.id).append('|')
+            append(target.interpPath).append('|')
+            append(st.rootfsVersion.orEmpty()).append('|')
+            append(runner.length()).append('|')
+            append(runner.lastModified()).append('|')
+            append(sha256Of(runner))
+        }
+        if (force) {
+            probeSuccess.remove(key)
+            probeFailure.remove(key)
+        }
+        probeSuccess.get(key)?.let { return it.copy(cached = true) }
+        probeFailure.get(key)?.let { return it.copy(cached = true) }
+
+        val t0 = System.currentTimeMillis()
+        val r = run(
+            "/bin/sh",
+            listOf("-c", "exit 0"),
+            8_000L,
+            option = target,
+            skipReady = true,
+        )
+        val ms = System.currentTimeMillis() - t0
+        if (r.ok) {
+            val ok = RuntimeProbe(true, 0, "container probe ok", ms)
+            probeSuccess.put(key, ok)
+            return ok
+        }
+        // 失败时再跑一次带阶段标记的调试探针，保留设备现场可复制的证据。
+        val dbg = run(
+            "/bin/sh",
+            listOf("-c", "exit 0"),
+            8_000L,
+            extraEnv = listOf("DSH_ALPINE_DEBUG=1"),
+            option = target,
+            skipReady = true,
+        )
+        val evidence = buildString {
+            append("container probe failed rc=").append(r.exitCode)
+            if (r.timedOut) append(" timedOut=true")
+            val text = r.combined()
+            if (text.isNotBlank()) append(": ").append(text.take(600))
+            if (dbg !== r) {
+                val dbgText = dbg.combined()
+                if (dbgText.isNotBlank()) append("\n[debug ").append(dbg.exitCode).append("] ").append(dbgText.take(1200))
+            }
+        }
+        val failed = RuntimeProbe(false, r.exitCode, evidence, ms)
+        probeFailure.put(key, failed)
+        return failed
+    }
+
+    fun clearProbeCache() {
+        probeSuccess.clear()
+        probeFailure.clear()
+    }
+
+    private fun sha256Of(file: File): String = runCatching {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { ins ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }.getOrDefault("")
+
     // ==================== 就绪保障 ====================
 
     /**
@@ -408,7 +519,8 @@ class LinuxContainerRunner(private val ctx: Context) {
      * 每次调用都会做（都是廉价的文件判断，不是全量扫描）：
      * 真正的解包只发生一次（[LinuxEnvironmentManager.ensureDeployed] 幂等）。
      */
-    fun ensureReady(): Boolean {
+    fun ensureReady(option: LinuxRootfsCatalog.Option? = null): Boolean {
+        val target = option ?: env.activeOption()
         // ① 运行器
         val runner = EngineConfig.deployLinuxRunner(ctx)
         if (runner == null) {
@@ -421,7 +533,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         }
 
         // ② rootfs
-        val st = env.ensureDeployed(env.activeOption())
+        val st = env.ensureDeployed(target)
         if (st.state != LinuxEnvironmentManager.State.READY) {
             Log.e(TAG, "rootfs not ready: ${st.state} ${st.detail}")
             return false
@@ -430,7 +542,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         // ③ 发行版配置（hosts + resolv.conf + 镜像源）：幂等，内容不一致才写。
         //    配置本身在 ensureDeployed 里写过；这里重复一次是为了覆盖
         //    「rootfs 早就部署好、但之后 resolv.conf 被别的程序覆盖」的情况。
-        runCatching { env.writeDistroConfigPublic(env.activeOption()) }
+        runCatching { env.writeDistroConfigPublic(target) }
             .onFailure { Log.w(TAG, "distro config failed: ${it.message}") }
 
         // ★基础包（bash / curl / ca-certificates）**不在这里装**。
@@ -498,6 +610,9 @@ class LinuxContainerRunner(private val ctx: Context) {
             )
             return pfx.any { v.startsWith(it) }
         }
+
+        private val probeSuccess = TargetScopedCache<String, RuntimeProbe>(5 * 60_000L)
+        private val probeFailure = TargetScopedCache<String, RuntimeProbe>(15_000L)
 
         private val SEM = Semaphore(3)
 

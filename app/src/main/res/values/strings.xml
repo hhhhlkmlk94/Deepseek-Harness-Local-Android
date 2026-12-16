@@ -1523,6 +1523,12 @@
     <string name="ext_linux_state_installed">Installed</string>
     <string name="ext_linux_state_partial">Partially installed</string>
     <string name="ext_linux_state_unavailable">Unavailable here</string>
+    <string name="ext_linux_state_query_failed">Status unavailable</string>
+    <string name="linux_err_runtime_probe">Container runtime self-test failed: %1$s</string>
+    <string name="ext_linux_query_failed">Container package query failed: %1$s</string>
+    <string name="ext_linux_missing_packages">missing packages: %1$s</string>
+    <string name="ext_linux_missing_bins">missing commands: %1$s</string>
+    <string name="ext_operation_busy">Another operation for %1$s is still running</string>
     <string name="ext_state_linux_only">Linux mode only</string>
     <string name="ext_state_linux_only_hint">This extension is only available in Linux container mode. Switch the engine to Linux mode to install it.</string>
     <string name="ext_state_needs_root">Needs root</string>

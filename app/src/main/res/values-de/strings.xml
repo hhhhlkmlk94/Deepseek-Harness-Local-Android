@@ -1529,6 +1529,12 @@
     <string name="ext_linux_state_installed">Installiert</string>
     <string name="ext_linux_state_partial">Teilweise installiert</string>
     <string name="ext_linux_state_unavailable">Hier nicht verfügbar</string>
+    <string name="ext_linux_state_query_failed">Status unavailable</string>
+    <string name="ext_linux_query_failed">Container package query failed: %1$s</string>
+    <string name="ext_linux_missing_packages">missing packages: %1$s</string>
+    <string name="ext_linux_missing_bins">missing commands: %1$s</string>
+    <string name="ext_operation_busy">Another operation for %1$s is still running</string>
+    <string name="linux_err_runtime_probe">Container runtime self-test failed: %1$s</string>
     <string name="ext_state_linux_only">Nur im Linux-Modus</string>
     <string name="ext_state_linux_only_hint">Diese Erweiterung ist nur im Linux-Container-Modus verfügbar. Wechsle den Engine-Modus, um sie zu installieren.</string>
     <string name="ext_state_needs_root">Root erforderlich</string>

@@ -365,6 +365,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
 
         val ms = System.currentTimeMillis() - t0
         marker.writeText("$assetVersion\n${System.currentTimeMillis()}\n")
+        LinuxContainerRunner.get(ctx).clearProbeCache()
         Log.i(TAG, "rootfs deployed (${option.family.id}): $entries entries, ${pending.size} links, ${ms}ms")
 
         // 部署完补基础包（bash / curl / ca-certificates），**同步**装完。
@@ -545,6 +546,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             "/usr/bin/node --version 2>/dev/null || " +
                 LinuxRootfsCatalog.GLIBC_NODE_PATH + " --version 2>/dev/null",
             15_000L,
+            option = option,
         )
         val raw = r.stdout.trim().removePrefix("v")
         if (raw.matches(Regex("""\d{1,2}\.\d{1,2}\.\d{1,3}"""))) raw else null
@@ -1304,10 +1306,10 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 runCatching {
                     when (option.pkgManager) {
                         LinuxRootfsCatalog.PackageManager.APK ->
-                            verifyApkInstalled(option.flavor.extraPackages)
+                            verifyApkInstalled(option.flavor.extraPackages, option)
 
                         LinuxRootfsCatalog.PackageManager.APT ->
-                            verifyAptInstalled(option.flavor.extraPackages)
+                            verifyAptInstalled(option.flavor.extraPackages, option)
                     }
                 }.getOrElse {
                     // 容器起不来时别把重试也堵死：当作「有缺失」，让它再试一次。
@@ -1364,6 +1366,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                     // run -> ensureReady -> ensureBootstrapPackages -> run 的死循环
                     // （实测表现：启动变慢、.dsh-bootstrap 永远不出现）。
                     skipReady = true,
+                    option = option,
                 )
                 if (!r.ok) {
                     // ★别只打 combined()：它会把空行 trim 成空串，看起来像"没报错"。
@@ -1392,7 +1395,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 //      退出码（实测 `apk add xvfb` → rc=28 "2 errors updating
                 //      directory permissions"，而 /usr/bin/Xvfb 确实已落地）。
                 //   按 rc 判会在 ② 上误判失败、在 ① 上误判成功，两种都会写错标记。
-                val missing = verifyApkInstalled(pkgs)
+                val missing = verifyApkInstalled(pkgs, option)
                 if (missing.isNotEmpty()) {
                     Log.w(
                         TAG,
@@ -1551,6 +1554,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 timeoutMs = timeoutMs,
                 skipReady = true,
                 onLine = onLine,
+                option = option,
             )
             sb.append("$ ").append(label).append('\n')
             val out = r.combined()
@@ -1657,6 +1661,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 listOf("-c", "rm -rf /var/lib/apt/lists/partial 2>/dev/null || true; mkdir -p /var/lib/apt/lists/partial 2>/dev/null || true"),
                 60_000,
                 skipReady = true,
+                option = option,
             )
             step("apt-get update (retry)", APT_GET, listOf("-o", APT_SANDBOX_OFF, "update"))
         }
@@ -1728,7 +1733,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             "set -- /var/cache/apt/archives/*.deb; [ -e \"\$1\" ] || exit 0; dpkg --force-not-root -i \"\$@\" || true"
         var configureOk = false
         var rounds = 0
-        var missing = verifyAptInstalled(packages)
+        var missing = verifyAptInstalled(packages, option)
         while (missing.isNotEmpty() && rounds < 4) {
             rounds++
             // ① 解包（rc 不作判据：libc-bin postinst 会在真 PIE 的 ldconfig 上
@@ -1738,7 +1743,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             configureOk = configureArgv.fold(true) { acc, argv ->
                 step(argv.joinToString(" "), argv.first(), argv.drop(1)) && acc
             }
-            missing = verifyAptInstalled(packages)
+            missing = verifyAptInstalled(packages, option)
             sb.append("round $rounds: missing=").append(missing.joinToString(",")).append('\n')
         }
         // ⑥ 最后核对：请求的包**真的**进了 dpkg 数据库没有（v1.7.14）。
@@ -1779,7 +1784,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      * 不能用 `apk info <a> <b>`（那条会把参数当成要匹配的模式，语义不同）。
      * 但为省进程数，合并成一条 shell：把所有包丢进去循环，只回传缺的。
      */
-    private fun verifyApkInstalled(packages: List<String>): List<String> {
+    private fun verifyApkInstalled(packages: List<String>, option: LinuxRootfsCatalog.Option): List<String> {
         if (packages.isEmpty()) return emptyList()
         // 包名来自 RootfsCatalog 常量，不含引号/空格；仍做一次白名单式的清洗，
         // 避免将来有人从用户输入拼进来。
@@ -1793,6 +1798,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             listOf("-c", script),
             60_000L,
             skipReady = true,
+            option = option,
         )
         val missing = r.stdout.lineSequence()
             .map { it.trim() }
@@ -1812,9 +1818,9 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      */
     fun missingPackages(option: LinuxRootfsCatalog.Option, packages: List<String>): List<String> =
         when (option.pkgManager) {
-            LinuxRootfsCatalog.PackageManager.APK -> verifyApkInstalled(packages)
+            LinuxRootfsCatalog.PackageManager.APK -> verifyApkInstalled(packages, option)
 
-            LinuxRootfsCatalog.PackageManager.APT -> verifyAptInstalled(packages)
+            LinuxRootfsCatalog.PackageManager.APT -> verifyAptInstalled(packages, option)
         }
 
     /**
@@ -1827,13 +1833,14 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      * `dpkg-query -W` 只要有一个参数包不存在就整体 rc=1，但存在的包照常打印，
      * 所以这里解析 stdout，不用 rc。
      */
-    private fun verifyAptInstalled(packages: List<String>): List<String> {
+    private fun verifyAptInstalled(packages: List<String>, option: LinuxRootfsCatalog.Option): List<String> {
         if (packages.isEmpty()) return emptyList()
         val r = LinuxContainerRunner.get(ctx).run(
             "/usr/bin/dpkg-query",
             listOf("-W", "-f=\${Package} \${Status}\n") + packages,
             60_000L,
             skipReady = true,
+            option = option,
         )
         val installed = HashSet<String>()
         r.stdout.lineSequence().forEach { line ->

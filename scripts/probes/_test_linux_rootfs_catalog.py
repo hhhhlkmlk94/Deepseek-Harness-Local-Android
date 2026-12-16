@@ -459,7 +459,7 @@ def main():
     ok("launcher has nodePath()", "fun nodePath(" in launcher_body, "")
     ok("launcher nodePath maps OFFICIAL_TARBALL to /opt/node",
        "GLIBC_NODE_PATH" in launcher_body, "")
-    ok("runner uses active distro interp", "option.interpPath" in runner, "")
+    ok("runner uses target distro interp", "target.interpPath" in runner or "option.interpPath" in runner, "")
     ok("runner shells through /bin/sh", 'run("/bin/sh"' in runner, "")
     ok("manager status keys off option.interpPath",
        "option.interpPath" in mgr, "self-check must validate the distro's own loader")

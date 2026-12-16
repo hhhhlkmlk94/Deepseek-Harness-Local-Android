@@ -106,7 +106,7 @@ check("L5b success judged by directory gone, not by command output",
 # 会让「28 个 deb 一个都没解出来」被判成装成功，进而写下永久成功标记。
 env_apt = envmgr[envmgr.index("private fun installPackagesAptLocked"):]
 check("L6a apt install verifies against dpkg database before reporting success",
-      "verifyAptInstalled(packages)" in env_apt
+      re.search(r"verifyAptInstalled\(packages(?:, option)?\)", env_apt) is not None
       and "configureOk && missing.isEmpty()" in env_apt)
 check("L6b verification uses dpkg Status field, not exit code",
       "private fun verifyAptInstalled" in envmgr

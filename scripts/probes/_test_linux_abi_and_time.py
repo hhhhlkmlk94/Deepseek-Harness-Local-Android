@@ -218,7 +218,7 @@ if inst:
     chk(_lim is not None and int(_lim.group(1)) >= 3,
         "E1c2 轮次上限 >= 3（真机实测全新 rootfs 装 python3 到第 3 轮才收敛，"
         "上限 2 会让链路必失败）")
-    chk("verifyAptInstalled(packages)" in inst,
+    chk(re.search(r"verifyAptInstalled\(packages(?:, option)?\)", inst) is not None,
         "E1d 每轮都重新核对（不能只在循环外查一次）")
     # 循环体内必须**同时**有 dpkg -i 与 configure
     loop = inst[inst.find("while (missing.isNotEmpty()"):]

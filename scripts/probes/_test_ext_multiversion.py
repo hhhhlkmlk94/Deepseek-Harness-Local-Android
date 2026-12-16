@@ -131,7 +131,7 @@ check("B9c 换版本必须先卸载当前版本",
 # 合并后 install() 签名是 (ctx, ext, versionId, onLine)，UI 侧把局部变量 ver
 # 透传进 doLinuxInstall(ext, pkgs, ver, shownName) 再由它调桥接层。
 check("B10 UI install 真的传了 ver",
-      re.search(r"LinuxExtensionBridge\.install\(this, ext, versionId", act) is not None
+      re.search(r"LinuxExtensionBridge\.install\(\s*this,\s*ext,\s*versionId", act, re.S) is not None
       and re.search(r"doLinuxInstall\(ext, [^)]*ver[^)]*\)", act) is not None,
       "UI 必须把选中版本透传到 install()，否则装了默认版本还显示已装")
 check("B11 选择持久化到 SharedPreferences（重启不丢）",

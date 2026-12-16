@@ -84,8 +84,9 @@ for field in ("available", "mode", "linuxOnly", "rootOnly"):
 check("A5", "unavailableReason" in ext_list,
       "extList 没有给出不可装的原因（note），AI 只能盲试")
 # Linux 模式下取一次全表，而不是每条现查（每条都 fork 一次 apk info）
-check("A6", "installed()" in ext_list and ext_list.count("installed()") <= 2,
-      "extList 应该批量取一次已装表，而不是逐条查询")
+check("A6", ("snapshot(" in ext_list or "installed()" in ext_list)
+      and ext_list.count("snapshot(") + ext_list.count("installed()") <= 3,
+      "extList 应该批量取一次已装表（snapshot/installed），而不是逐条查询")
 # 响应必须是数组：AgentContextSeed 与既有调用方都按 [{...}] 解析
 check("A7", "200 to arr.toString()" in ext_list,
       "extList 响应结构被改成了对象 —— 会破坏 seed 里文档化的 [{...}] 契约")

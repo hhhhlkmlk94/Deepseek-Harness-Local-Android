@@ -244,6 +244,9 @@ def main():
         for it in cat["items"]:
             for p in it.get("packages", []):
                 yield it["id"], p
+            for v in it.get("versions", []):
+                for p in v.get("packages", []):
+                    yield it["id"], p
 
     catalog_ids = {it["id"] for it in cat["items"]}
     used_pkgs = {p for _, p in catalog_packages()}
