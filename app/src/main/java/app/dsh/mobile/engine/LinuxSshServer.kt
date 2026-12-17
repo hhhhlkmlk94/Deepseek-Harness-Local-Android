@@ -34,10 +34,9 @@ import java.io.OutputStream
  *    返回 `root`。
  *
  * 也就是说：pty 能用、exec 能用、容器身份是 root，但 dropbear 自己那套启动序列
- * （fork 两次 + 会话化 + 在信号/会话状态上做手脚后再 exec）踩到了 loader 自我
- * 重执行路径（`app/src/main/cpp/dsh_alpine.c` 里 `REEXEC: preload FAIL`）的边角。
- * 追下去要改 loader，风险远高于收益 —— 那条路径是全仓最敏感的地方（GPF/寄存
- * 器回写、栈和 TLS 都在里面）。
+ * （fork 两次 + 会话化 + 在信号/会话状态上做手脚后再 exec）曾踩到旧 loader 自我
+ * 重执行路径的边角（旧 dsh_alpine.c 已随 Cortex v1.28 替换删除；此处保留为历史
+ * 记录）。追下去要改 loader，风险远高于收益 —— 那条路径是全仓最敏感的地方。
  *
  * ## 所以改在 App 进程内跑服务端
  *

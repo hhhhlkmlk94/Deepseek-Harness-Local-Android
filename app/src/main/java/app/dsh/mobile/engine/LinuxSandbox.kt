@@ -158,15 +158,15 @@ enum class Sandbox {
 /**
  * chroot 策略的 argv 组装。
  *
- * 与 [EngineConfig.linuxContainerArgv]（seccomp 策略）**契约完全不同**：
+ * 与 [EngineConfig.linuxContainerArgv]（Cortex 用户态运行时）**契约完全不同**：
  *
- * | | seccomp | chroot |
+ * | | Cortex（免 root） | chroot |
  * |---|---|---|
- * | 前缀 | `dsh_alpine ROOTFS INTERP GUEST ...` | `su -c "… chroot ROOTFS GUEST …"` |
+ * | 前缀 | `dsh_linux ROOTFS INTERP GUEST ...` | `su -c "… chroot ROOTFS GUEST …"` |
  * | 路径语义 | ROOTFS 宿主绝对、INTERP/GUEST 是 rootfs 内路径 | 全部是 rootfs 内路径 |
  * | 提权 | 不需要 | 必须 `su -c` 包裹 |
- * | 挂载 | loader 内 bind 表 | 必须显式 `mount --bind` |
- * | 动态链接器 | 必须显式传 interp | 内核按 ELF 自己的 `PT_INTERP` 装载 |
+ * | 挂载 | Cortex hook 路径映射 + rootfs 内符号链接别名 | 必须显式 `mount --bind` |
+ * | 动态链接器 | 入口显式经 Ubuntu ld.so + LD_PRELOAD hook | 内核按 ELF 自己的 `PT_INTERP` 装载 |
  */
 object ChrootArgv {
 

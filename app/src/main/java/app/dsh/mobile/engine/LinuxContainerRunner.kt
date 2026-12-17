@@ -263,7 +263,8 @@ class LinuxContainerRunner(private val ctx: Context) {
         //   堵墙**，所以「多跑几轮就收敛」根本不会发生。
         //
         //   两条入口都要覆盖：本类走 `ProcessBuilder`（继承 App 进程环境），
-        //   loader 走 `dsh_alpine.c` 的 `env_drop_host()`；漏任一条就漏一半场景。
+        //   引擎/终端走 Cortex hook 的 `hook/env.c`（clean_env_for_system）；
+        //   漏任一条就漏一半场景。
         //
         //   ★按**值**判定，不是无条件 remove：第一版按名字一律摘，实测把用户
         //   在容器内自己 `export PYTHONHOME=/tmp/mine` 也吃掉了（内层 sh 拿到
@@ -272,9 +273,11 @@ class LinuxContainerRunner(private val ctx: Context) {
         listOf("PYTHONHOME", "PYTHONPATH").forEach { k ->
             e[k]?.let { v -> if (looksLikeAndroidHostPath(v)) e.remove(k) }
         }
-        // ★DNS 免 root 桥接：容器内 musl 把 DNS 端口硬编码成 53，而 53 是特权
-        //   端口（App uid 绑不上），所以由 loader 双向改写端口（见 dsh_alpine.c
-        //   的 sendto/recvfrom 分支），端口号从这里读。
+        // ★DNS 端口变量（兼容保留）：旧 musl loader 靠双向改写端口把 53 接到
+        //   App 内的 LinuxDnsProxy；Cortex hook 不读取 DSH_DNS_PORT（已对
+        //   libcortex-hook-arm64.so 做 strings 验证），当前 Ubuntu/glibc 链路的
+        //   DNS 由 resolv.conf 的 `options use-vc` + 公共 DNS 承担。变量继续
+        //   注入以兼容旧探针/旧调用方，对当前解析路径不起作用。
         //
         //   ★这段以前只在 LinuxEngineLauncher 里注入，于是「引擎自己」能联网，
         //   而所有走本执行器的路径（扩展安装 `apk add`、终端里 `wget`/`curl`、
@@ -590,9 +593,9 @@ class LinuxContainerRunner(private val ctx: Context) {
         /**
          * 这个环境变量的值是不是**宿主的** Android 路径。
          *
-         * 与 `dsh_alpine.c` 的 `looks_like_host_path()` 同源（两边都要有，因为它们
+         * 与 Cortex hook 的宿主前缀判定同源（两边都要有，因为它们
          * 覆盖两条独立的容器入口：本类走 `ProcessBuilder` 继承 App 进程环境，
-         * loader 走引擎/终端的 exec）。
+         * 引擎/终端走 Cortex hook 的 exec 路径）。
          *
          * 用途：决定 `PYTHONHOME` / `PYTHONPATH` 要不要从容器环境里摘掉。
          * **只看值、不看名字**：宿主那份必然以 `/data/`、`/system/` 等前缀开头；

@@ -162,7 +162,7 @@ class EngineProcess private constructor(
          * 为什么需要它：原生模式与容器模式的 argv 结构完全不同 ——
          * ```
          * 原生：node --expose-internals <entry> web --patch X --no-open
-         * 容器：dsh_alpine -m /eng:<host> ROOTFS INTERP node --expose-internals /eng/<entry> web ...
+         * 容器：dsh_linux ROOTFS INTERP node --expose-internals /eng/<entry> web ...（Cortex hook 做路径映射）
          * ```
          * 在原有链式 add 里插值会把两种模式搅在一起，且容器的 `-m` 参数必须
          * 出现在 rootfs 之前（位置敏感）。所以干脆整段替换。
@@ -183,7 +183,7 @@ class EngineProcess private constructor(
          * @param override 非空时**完全替换**默认的 argv 构造（Linux 容器模式用）。
          *                 给了 override 后 [nodeBin] / [entryJs] / [patchPaths] / [extraFlags]
          *                 都不参与拼装 —— 因为容器模式的 argv 结构完全不同（要带
-         *                 `dsh_alpine ROOTFS INTERP GUEST` 前缀与 `-m` bind 参数），
+         *                 `dsh_linux ROOTFS INTERP GUEST` 前缀；`-m` 仅为兼容保留），
          *                 在原有链式 add 里插值只会把两种模式搅在一起。
          *                 容器模式也不支持 [suPath]（免 root 是它的核心价值），传了会被忽略。
          * @throws EngineStartException execve 失败（含 errno）

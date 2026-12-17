@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the code Cortex adds to static Go programs (app/src/main/cpp/gosys/gosys.c) into the C
-# header the hook includes (app/src/main/cpp/gosys/gosys_blob.h, not kept in the repository).
+# Builds the code Cortex adds to static Go programs (third_party/cortex/gosys/gosys.c) into the C
+# header the hook includes (third_party/cortex/gosys/gosys_blob.h, not kept in the repository).
+# fix.6: the paths pointed at an "app/src/main/cpp/gosys" tree that does not exist in this repo.
 #
 # The code is AArch64 whatever the machine this runs on: it is compiled freestanding with an
 # aarch64 cross compiler (gcc-aarch64-linux-gnu: the one that builds the hook; or clang with lld).
@@ -9,7 +10,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-src=$here/app/src/main/cpp/gosys
+src=$here/gosys
 out=${1:-$src/gosys_blob.h}
 
 if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then

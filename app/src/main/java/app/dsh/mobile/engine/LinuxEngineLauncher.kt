@@ -14,7 +14,7 @@ import java.io.File
  * |---|---|---|
  * | node | `filesDir/engine/bin/node`（bionic 动态） | rootfs 里的 musl node（`apk add nodejs`） |
  * | dsh 代码 | `filesDir/engine/lib/node_modules/...` | **同一份**，通过 bind 挂进容器 |
- * | 进程 | 直接 execve | `dsh_alpine` 容器内 execve |
+ * | 进程 | 直接 execve | `dsh_linux` + Cortex hook 容器内 execve |
  * | 工具链 | 无（要装扩展） | 完整 Linux（apk / gcc / python / git / ffmpeg） |
  *
  * ## 为什么引擎代码不复制进 rootfs
@@ -209,8 +209,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
         //
         // 原来确实是这么干的（LinuxContainerRunner.run("/bin/busybox",
         // ["sh","-c","command -v node"], 30_000)），后果是**每次冷启都多一次
-        // 完整的容器 fork**：fork dsh_alpine → 打开 rootfs → 载入 musl interp
-        // （723KB）→ 载入 busybox → 跑 shell → 退出 → wait4。
+        // 完整的容器 fork**：启动 dsh_linux → 打开 rootfs → 载入 Ubuntu ld.so
+        // + Cortex hook → 跑 shell → 退出 → wait4。
         // 实测这段稳定吃 200~280ms，而它要回答的问题只是「node 在不在」。
         //
         // 现在直接看文件：rootfs 宿主路径下有没有 usr/bin/node（或 bin/node）。
@@ -302,8 +302,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
      * ## argv 结构
      *
      * ```
-     * dsh_alpine -m /eng:<engineRoot> -m /sdcard:<externalDir>
-     *            <rootfs 宿主路径> <musl interp> /usr/bin/node
+     * dsh_linux -m /eng:<engineRoot> -m /sdcard:<externalDir>   （-m 仅兼容保留）
+     *           <rootfs 宿主路径> <glibc interp> /opt/node/bin/node
      *            --expose-internals /eng/lib/node_modules/@deepseek-ai/dsh/lib/bin.js
      *            web --patch /eng/... --no-open
      * ```
@@ -463,7 +463,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
             //
             // 修法：把这些容器参数交给引擎侧的 node-pty 兼容层
             // （scripts/patch-node-pty-android.py 的 `containerWrap`），让它把
-            // 「exec shell」改写成「经 dsh_alpine 进容器再 exec shell」。
+            // 「exec shell」改写成「经 dsh_linux 进容器再 exec shell」。
             //
             // 为什么不在这边直接改 argv：终端是引擎在对端申请的，App 拿不到那次
             // spawn 的 argv，只能通过环境变量把「怎么进容器」告诉它。
@@ -488,7 +488,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
             // ★chroot 模式必须**剔除** DSH_TERMINAL_*（v1.8.3）。
             //
             // 那四个量是给「引擎在宿主命名空间」的 seccomp 模式用的：node-pty 兼容层
-            // 读到它们会把 `exec shell` 改写成「经 dsh_alpine 进容器再 exec」。
+            // 读到它们会把 `exec shell` 改写成「经 dsh_linux 进容器再 exec」。
             // 而 chroot 模式下引擎**本来就跑在 rootfs 里**，再包一层等于在容器里
             // 再起一个容器：rootfs / interp / bind 全是**宿主路径**，在 chroot 内
             // 根本不存在 → 终端起不来（或退化成不可用）。
@@ -820,8 +820,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
     companion object {
         private const val TAG = "LinuxEngine"
 
-        /** 容器内 node 的路径（`apk add nodejs` 装到这里） */
-        const val NODE_IN_CONTAINER = "/usr/bin/node"
+        /** 容器内 node 的路径（Ubuntu 官方预编译 tarball 解到这里，见 GLIBC_NODE_PATH） */
+        const val NODE_IN_CONTAINER = "/opt/node/bin/node"
 
         /** 运行器文件名，与 EngineConfig 保持一致 */
         private const val RUNNER_NAME = "dsh_linux"

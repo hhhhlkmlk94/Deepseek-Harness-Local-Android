@@ -86,7 +86,7 @@ const EXEC_NAME = "dsh_pty_exec";
 const PIDFILE_FLAG = "--dsh-pty-pidfile";
 
 /**
- * 容器包装：把「在宿主命名空间里 exec program」改写成「经 dsh_alpine 进容器再 exec」。
+ * 容器包装：把「在宿主命名空间里 exec program」改写成「经 dsh_linux 进容器再 exec」。
  *
  * ## 为什么必须包
  *
@@ -134,8 +134,8 @@ function containerWrap(file, args) {
       binds.push("-m", line);
     }
   }
-  // dsh_alpine 的 CLI：dsh_alpine [-m g:h]... <rootfs> <interp> <guest> [args...]
-  // loader 把 &argv[base+2] 原样交给 guest，所以 file 与它的参数直接接上即可。
+  // dsh_linux 的 CLI：dsh_linux [-m g:h]... <rootfs> <interp> <guest> [args...]
+  // 启动器把 guest 之后的参数原样交给 guest，所以 file 与它的参数直接接上即可。
   //
   // ★guest shell 兜底（v1.8.3）：引擎终端默认 shell 是 `/bin/bash`
   //   （dsh-terminal-bash 的 DEFAULT_BASH_SHELL），参数 `--noprofile --norc -i`。
@@ -353,7 +353,7 @@ function spawnPty(file, args, options) {
     "dsh-pty-" + process.pid + "-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) + ".pid",
   );
 
-  // ★容器模式：把 program 换成「dsh_alpine loader + 容器 rootfs/interp + 原 program」。
+  // ★容器模式：把 program 换成「dsh_linux 启动器 + 容器 rootfs/interp + 原 program」。
   //   不包的话 dsh_pty_exec 被 cleaner 代跑，fork 出的 shell 落在宿主 /system/bin/sh
   //   （详见 containerWrap 的说明）。非容器模式返回 undefined → 行为不变。
   const wrapped = containerWrap(file, args);

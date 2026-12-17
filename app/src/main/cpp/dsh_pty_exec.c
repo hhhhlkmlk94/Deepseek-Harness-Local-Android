@@ -385,7 +385,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (stdin_idx >= 0 && (fds[stdin_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
+        if (stdin_idx >= 0 && (fds[stdin_idx].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
             ssize_t r = read(STDIN_FILENO, buf, sizeof(buf));
             if (r > 0) {
                 if (write_all(master, buf, (size_t) r) != 0) stdin_open = 0;
