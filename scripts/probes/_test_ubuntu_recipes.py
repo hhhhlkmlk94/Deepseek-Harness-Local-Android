@@ -46,6 +46,18 @@ for r in recs:
             ok(bool(v.get("unavailable")), f"{rid}/{v.get('id')}: empty version carries an unavailable reason")
     if r.get("packages"):
         ok(bool(r.get("install")) and bool(r.get("verify")), f"{rid}: default install+verify commands present")
+    # fix.6：脚本型配方的结构守卫。下载必须最先发生（失败不摧毁既有安装）、
+    # 带 sha256 校验；卸载命令与版本元数据必须存在。
+    if any(str(p).startswith("dsh-script:") for p in (r.get("packages") or [])):
+        ok(r.get("packages") == ["dsh-script:" + rid], f"{rid}: script recipe carries its dsh-script virtual package")
+        ok(isinstance(r.get("version", ""), str), f"{rid}: script recipe version is a string (may be empty for tool collections)")
+        ok(bool(r.get("remove")), f"{rid}: script recipe has remove commands")
+        inst = r.get("install") or []
+        if any("http" in c for c in inst):
+            ok("curl" in inst[0] and "sha256sum -c" in inst[0],
+               f"{rid}: download+sha256 is the first install command")
+            ok(not any("rm -rf /opt" in c for c in inst[:1]),
+               f"{rid}: no destructive /opt removal before download")
 
 src = open(BRIDGE, encoding="utf-8").read()
 ok("ubuntu-recipes.json" in src, "bridge reads ubuntu-recipes.json")

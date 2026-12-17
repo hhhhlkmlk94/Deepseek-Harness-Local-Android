@@ -838,8 +838,8 @@
         "retrace"
       ],
       "install": [
-        "rm -rf /opt/r8 && mkdir -p /opt/r8",
-        "curl -fL --retry 3 --connect-timeout 20 -o /opt/r8/r8.jar https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar",
+        "rm -rf /tmp/dsh-ext-r8 && mkdir -p /tmp/dsh-ext-r8 && { for u in https://maven.aliyun.com/repository/google/com/android/tools/r8/9.6.3/r8-9.6.3.jar https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-r8/r8.jar \"$u\" && [ -s /tmp/dsh-ext-r8/r8.jar ] && break || rm -f /tmp/dsh-ext-r8/r8.jar; done; } && test -s /tmp/dsh-ext-r8/r8.jar && echo '1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac  /tmp/dsh-ext-r8/r8.jar' | sha256sum -c -",
+        "rm -rf /opt/r8 && mkdir -p /opt/r8 && cp /tmp/dsh-ext-r8/r8.jar /opt/r8/r8.jar && rm -rf /tmp/dsh-ext-r8",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -cp /opt/r8/r8.jar com.android.tools.r8.D8 \"$@\"' > /usr/local/bin/d8",
         "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -cp /opt/r8/r8.jar com.android.tools.r8.R8 \"$@\"' > /usr/local/bin/r8",
@@ -870,11 +870,8 @@
       "versions": [],
       "bins": [],
       "install": [
-        "rm -rf /tmp/dsh-ext-platform-34 /opt/android-sdk/platforms/android-34",
-        "mkdir -p /tmp/dsh-ext-platform-34 /opt/android-sdk/platforms",
-        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-34/platform.zip https://dl.google.com/android/repository/platform-34-ext7_r03.zip",
-        "unzip -q /tmp/dsh-ext-platform-34/platform.zip -d /opt/android-sdk/platforms",
-        "rm -rf /tmp/dsh-ext-platform-34",
+        "rm -rf /tmp/dsh-ext-platform-34 && mkdir -p /tmp/dsh-ext-platform-34 && { for u in https://dl.google.com/android/repository/platform-34-ext7_r03.zip; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-34/platform.zip \"$u\" && [ -s /tmp/dsh-ext-platform-34/platform.zip ] && break || rm -f /tmp/dsh-ext-platform-34/platform.zip; done; } && test -s /tmp/dsh-ext-platform-34/platform.zip && echo '16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3  /tmp/dsh-ext-platform-34/platform.zip' | sha256sum -c -",
+        "rm -rf /opt/android-sdk/platforms/android-34 && unzip -q /tmp/dsh-ext-platform-34/platform.zip -d /opt/android-sdk/platforms && rm -rf /tmp/dsh-ext-platform-34",
         "test -f /opt/android-sdk/platforms/android-34/android.jar"
       ],
       "verify": [
@@ -898,11 +895,8 @@
       "versions": [],
       "bins": [],
       "install": [
-        "rm -rf /tmp/dsh-ext-platform-35 /opt/android-sdk/platforms/android-35",
-        "mkdir -p /tmp/dsh-ext-platform-35 /opt/android-sdk/platforms",
-        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-35/platform.zip https://dl.google.com/android/repository/platform-35_r02.zip",
-        "unzip -q /tmp/dsh-ext-platform-35/platform.zip -d /opt/android-sdk/platforms",
-        "rm -rf /tmp/dsh-ext-platform-35",
+        "rm -rf /tmp/dsh-ext-platform-35 && mkdir -p /tmp/dsh-ext-platform-35 && { for u in https://dl.google.com/android/repository/platform-35_r02.zip; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-35/platform.zip \"$u\" && [ -s /tmp/dsh-ext-platform-35/platform.zip ] && break || rm -f /tmp/dsh-ext-platform-35/platform.zip; done; } && test -s /tmp/dsh-ext-platform-35/platform.zip && echo '0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  /tmp/dsh-ext-platform-35/platform.zip' | sha256sum -c -",
+        "rm -rf /opt/android-sdk/platforms/android-35 && unzip -q /tmp/dsh-ext-platform-35/platform.zip -d /opt/android-sdk/platforms && rm -rf /tmp/dsh-ext-platform-35",
         "test -f /opt/android-sdk/platforms/android-35/android.jar"
       ],
       "verify": [
@@ -926,11 +920,8 @@
       "versions": [],
       "bins": [],
       "install": [
-        "rm -rf /tmp/dsh-ext-platform-36 /opt/android-sdk/platforms/android-36",
-        "mkdir -p /tmp/dsh-ext-platform-36 /opt/android-sdk/platforms",
-        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-36/platform.zip https://dl.google.com/android/repository/platform-36_r02.zip",
-        "unzip -q /tmp/dsh-ext-platform-36/platform.zip -d /opt/android-sdk/platforms",
-        "rm -rf /tmp/dsh-ext-platform-36",
+        "rm -rf /tmp/dsh-ext-platform-36 && mkdir -p /tmp/dsh-ext-platform-36 && { for u in https://dl.google.com/android/repository/platform-36_r02.zip; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-36/platform.zip \"$u\" && [ -s /tmp/dsh-ext-platform-36/platform.zip ] && break || rm -f /tmp/dsh-ext-platform-36/platform.zip; done; } && test -s /tmp/dsh-ext-platform-36/platform.zip && echo '37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e  /tmp/dsh-ext-platform-36/platform.zip' | sha256sum -c -",
+        "rm -rf /opt/android-sdk/platforms/android-36 && unzip -q /tmp/dsh-ext-platform-36/platform.zip -d /opt/android-sdk/platforms && rm -rf /tmp/dsh-ext-platform-36",
         "test -f /opt/android-sdk/platforms/android-36/android.jar"
       ],
       "verify": [
@@ -957,12 +948,8 @@
         "ndk-build"
       ],
       "install": [
-        "rm -rf /tmp/dsh-ext-ndk && mkdir -p /tmp/dsh-ext-ndk /opt/android-sdk/ndk",
-        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-ndk/ndk.zip https://dl.google.com/android/repository/android-ndk-r31-beta1-linux-arm64.zip",
-        "unzip -q /tmp/dsh-ext-ndk/ndk.zip -d /tmp/dsh-ext-ndk",
-        "rm -rf /opt/android-sdk/ndk/31.0.16996043 && mv /tmp/dsh-ext-ndk/android-ndk-r31-beta1 /opt/android-sdk/ndk/31.0.16996043",
-        "ln -sfn 31.0.16996043 /opt/android-sdk/ndk/current",
-        "rm -rf /tmp/dsh-ext-ndk",
+        "rm -rf /tmp/dsh-ext-ndk && mkdir -p /tmp/dsh-ext-ndk && { for u in https://dl.google.com/android/repository/android-ndk-r31-beta1-linux-arm64.zip; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-ndk/ndk.zip \"$u\" && [ -s /tmp/dsh-ext-ndk/ndk.zip ] && break || rm -f /tmp/dsh-ext-ndk/ndk.zip; done; } && test -s /tmp/dsh-ext-ndk/ndk.zip && echo '5f11af4de8ab987d2f63ae485c3bc1fc0f90dffcc41716fe0ef70a6f581847f9  /tmp/dsh-ext-ndk/ndk.zip' | sha256sum -c -",
+        "unzip -q /tmp/dsh-ext-ndk/ndk.zip -d /tmp/dsh-ext-ndk && rm -rf /opt/android-sdk/ndk/31.0.16996043 && mv /tmp/dsh-ext-ndk/android-ndk-r31-beta1 /opt/android-sdk/ndk/31.0.16996043 && ln -sfn 31.0.16996043 /opt/android-sdk/ndk/current && rm -rf /tmp/dsh-ext-ndk",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'export ANDROID_NDK_HOME=/opt/android-sdk/ndk/current' 'export GNUMAKE=/usr/bin/make' 'exec \"$ANDROID_NDK_HOME/ndk-build\" \"$@\"' > /usr/local/bin/ndk-build",
         "chmod 755 /usr/local/bin/ndk-build"
@@ -1323,10 +1310,8 @@
         "jadx"
       ],
       "install": [
-        "rm -rf /tmp/dsh-ext-jadx /opt/jadx && mkdir -p /tmp/dsh-ext-jadx /opt/jadx",
-        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-jadx/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip",
-        "unzip -q /tmp/dsh-ext-jadx/jadx.zip -d /opt/jadx",
-        "rm -rf /tmp/dsh-ext-jadx",
+        "rm -rf /tmp/dsh-ext-jadx && mkdir -p /tmp/dsh-ext-jadx && { for u in https://gh-proxy.com/https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-jadx/jadx.zip \"$u\" && [ -s /tmp/dsh-ext-jadx/jadx.zip ] && break || rm -f /tmp/dsh-ext-jadx/jadx.zip; done; } && test -s /tmp/dsh-ext-jadx/jadx.zip && echo '1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3  /tmp/dsh-ext-jadx/jadx.zip' | sha256sum -c -",
+        "rm -rf /opt/jadx && mkdir -p /opt/jadx && unzip -q /tmp/dsh-ext-jadx/jadx.zip -d /opt/jadx && rm -rf /tmp/dsh-ext-jadx",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'exec /opt/jadx/bin/jadx \"$@\"' > /usr/local/bin/jadx",
         "chmod 755 /usr/local/bin/jadx"
@@ -1355,12 +1340,8 @@
         "d2j-dex2jar"
       ],
       "install": [
-        "rm -rf /tmp/dsh-ext-dex2jar /opt/dex2jar && mkdir -p /tmp/dsh-ext-dex2jar",
-        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-dex2jar/dex2jar.zip https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip",
-        "unzip -q /tmp/dsh-ext-dex2jar/dex2jar.zip -d /tmp/dsh-ext-dex2jar",
-        "mv /tmp/dsh-ext-dex2jar/dex-tools-v2.4 /opt/dex2jar",
-        "chmod 755 /opt/dex2jar/*.sh",
-        "rm -rf /tmp/dsh-ext-dex2jar",
+        "rm -rf /tmp/dsh-ext-dex2jar && mkdir -p /tmp/dsh-ext-dex2jar && { for u in https://gh-proxy.com/https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-dex2jar/dex2jar.zip \"$u\" && [ -s /tmp/dsh-ext-dex2jar/dex2jar.zip ] && break || rm -f /tmp/dsh-ext-dex2jar/dex2jar.zip; done; } && test -s /tmp/dsh-ext-dex2jar/dex2jar.zip && echo 'ee7c45eb3c1d2474a6145d8d447e651a736a22d9664b6d3d3be5a5a817dda23a  /tmp/dsh-ext-dex2jar/dex2jar.zip' | sha256sum -c -",
+        "rm -rf /opt/dex2jar && unzip -q /tmp/dsh-ext-dex2jar/dex2jar.zip -d /tmp/dsh-ext-dex2jar && mv /tmp/dsh-ext-dex2jar/dex-tools-v2.4 /opt/dex2jar && chmod 755 /opt/dex2jar/*.sh && rm -rf /tmp/dsh-ext-dex2jar",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'exec /opt/dex2jar/d2j-dex2jar.sh \"$@\"' > /usr/local/bin/d2j-dex2jar",
         "chmod 755 /usr/local/bin/d2j-dex2jar"
@@ -1388,8 +1369,8 @@
         "cfr"
       ],
       "install": [
-        "rm -rf /opt/cfr && mkdir -p /opt/cfr",
-        "curl -fL --retry 3 --connect-timeout 20 -o /opt/cfr/cfr-0.152.jar https://repo1.maven.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar",
+        "rm -rf /tmp/dsh-ext-cfr && mkdir -p /tmp/dsh-ext-cfr && { for u in https://maven.aliyun.com/repository/public/org/benf/cfr/0.152/cfr-0.152.jar https://repo1.maven.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-cfr/cfr.jar \"$u\" && [ -s /tmp/dsh-ext-cfr/cfr.jar ] && break || rm -f /tmp/dsh-ext-cfr/cfr.jar; done; } && test -s /tmp/dsh-ext-cfr/cfr.jar && echo 'f686e8f3ded377d7bc87d216a90e9e9512df4156e75b06c655a16648ae8765b2  /tmp/dsh-ext-cfr/cfr.jar' | sha256sum -c -",
+        "rm -rf /opt/cfr && mkdir -p /opt/cfr && cp /tmp/dsh-ext-cfr/cfr.jar /opt/cfr/cfr-0.152.jar && rm -rf /tmp/dsh-ext-cfr",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/cfr/cfr-0.152.jar \"$@\"' > /usr/local/bin/cfr",
         "chmod 755 /usr/local/bin/cfr"
@@ -1418,8 +1399,8 @@
         "vineflower"
       ],
       "install": [
-        "rm -rf /opt/vineflower && mkdir -p /opt/vineflower",
-        "curl -fL --retry 3 --connect-timeout 20 -o /opt/vineflower/vineflower.jar https://repo1.maven.org/maven2/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar",
+        "rm -rf /tmp/dsh-ext-vineflower && mkdir -p /tmp/dsh-ext-vineflower && { for u in https://maven.aliyun.com/repository/public/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar https://repo1.maven.org/maven2/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-vineflower/vineflower.jar \"$u\" && [ -s /tmp/dsh-ext-vineflower/vineflower.jar ] && break || rm -f /tmp/dsh-ext-vineflower/vineflower.jar; done; } && test -s /tmp/dsh-ext-vineflower/vineflower.jar && echo '1dfcfe974395734fa467ce620661c7623d05ba83670de0529b1fbd63ff548b9d  /tmp/dsh-ext-vineflower/vineflower.jar' | sha256sum -c -",
+        "rm -rf /opt/vineflower && mkdir -p /opt/vineflower && cp /tmp/dsh-ext-vineflower/vineflower.jar /opt/vineflower/vineflower.jar && rm -rf /tmp/dsh-ext-vineflower",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/vineflower/vineflower.jar \"$@\"' > /usr/local/bin/vineflower",
         "chmod 755 /usr/local/bin/vineflower"
@@ -1448,8 +1429,8 @@
         "bundletool"
       ],
       "install": [
-        "rm -rf /opt/bundletool && mkdir -p /opt/bundletool",
-        "curl -fL --retry 3 --connect-timeout 20 -o /opt/bundletool/bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar",
+        "rm -rf /tmp/dsh-ext-bundletool && mkdir -p /tmp/dsh-ext-bundletool && { for u in https://gh-proxy.com/https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-bundletool/bundletool.jar \"$u\" && [ -s /tmp/dsh-ext-bundletool/bundletool.jar ] && break || rm -f /tmp/dsh-ext-bundletool/bundletool.jar; done; } && test -s /tmp/dsh-ext-bundletool/bundletool.jar && echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  /tmp/dsh-ext-bundletool/bundletool.jar' | sha256sum -c -",
+        "rm -rf /opt/bundletool && mkdir -p /opt/bundletool && cp /tmp/dsh-ext-bundletool/bundletool.jar /opt/bundletool/bundletool.jar && rm -rf /tmp/dsh-ext-bundletool",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/bundletool/bundletool.jar \"$@\"' > /usr/local/bin/bundletool",
         "chmod 755 /usr/local/bin/bundletool"
@@ -1478,8 +1459,8 @@
         "apkeditor"
       ],
       "install": [
-        "rm -rf /opt/apkeditor && mkdir -p /opt/apkeditor",
-        "curl -fL --retry 3 --connect-timeout 20 -o /opt/apkeditor/APKEditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar",
+        "rm -rf /tmp/dsh-ext-apkeditor && mkdir -p /tmp/dsh-ext-apkeditor && { for u in https://gh-proxy.com/https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-apkeditor/APKEditor.jar \"$u\" && [ -s /tmp/dsh-ext-apkeditor/APKEditor.jar ] && break || rm -f /tmp/dsh-ext-apkeditor/APKEditor.jar; done; } && test -s /tmp/dsh-ext-apkeditor/APKEditor.jar && echo 'a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67  /tmp/dsh-ext-apkeditor/APKEditor.jar' | sha256sum -c -",
+        "rm -rf /opt/apkeditor && mkdir -p /opt/apkeditor && cp /tmp/dsh-ext-apkeditor/APKEditor.jar /opt/apkeditor/APKEditor.jar && rm -rf /tmp/dsh-ext-apkeditor",
         "mkdir -p /usr/local/bin",
         "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/apkeditor/APKEditor.jar \"$@\"' > /usr/local/bin/apkeditor",
         "chmod 755 /usr/local/bin/apkeditor"
@@ -1621,11 +1602,8 @@
         "uvx"
       ],
       "install": [
-        "rm -rf /tmp/dsh-ext-uv && mkdir -p /tmp/dsh-ext-uv",
-        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-uv/uv.tar.gz https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-unknown-linux-gnu.tar.gz",
-        "tar -xzf /tmp/dsh-ext-uv/uv.tar.gz -C /tmp/dsh-ext-uv",
-        "mkdir -p /usr/local/bin && cp /tmp/dsh-ext-uv/uv-aarch64-unknown-linux-gnu/uv /usr/local/bin/uv && cp /tmp/dsh-ext-uv/uv-aarch64-unknown-linux-gnu/uvx /usr/local/bin/uvx && chmod 755 /usr/local/bin/uv /usr/local/bin/uvx",
-        "rm -rf /tmp/dsh-ext-uv"
+        "rm -rf /tmp/dsh-ext-uv && mkdir -p /tmp/dsh-ext-uv && { for u in https://gh-proxy.com/https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-unknown-linux-gnu.tar.gz https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-unknown-linux-gnu.tar.gz; do curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-uv/uv.tar.gz \"$u\" && [ -s /tmp/dsh-ext-uv/uv.tar.gz ] && break || rm -f /tmp/dsh-ext-uv/uv.tar.gz; done; } && test -s /tmp/dsh-ext-uv/uv.tar.gz && echo '749fd234af76f25cbcce0d2d2e9be86e3c0d66fbfe41d8154f29f29b9face1fe  /tmp/dsh-ext-uv/uv.tar.gz' | sha256sum -c -",
+        "tar -xzf /tmp/dsh-ext-uv/uv.tar.gz -C /tmp/dsh-ext-uv && mkdir -p /usr/local/bin && cp /tmp/dsh-ext-uv/uv-aarch64-unknown-linux-gnu/uv /usr/local/bin/uv && cp /tmp/dsh-ext-uv/uv-aarch64-unknown-linux-gnu/uvx /usr/local/bin/uvx && chmod 755 /usr/local/bin/uv /usr/local/bin/uvx && rm -rf /tmp/dsh-ext-uv"
       ],
       "verify": [
         "command -v uv",
