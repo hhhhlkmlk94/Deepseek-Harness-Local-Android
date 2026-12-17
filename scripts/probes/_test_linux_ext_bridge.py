@@ -97,6 +97,14 @@ ok("script recipes have remove commands", all(
     if any(p.startswith("dsh-script:") for p in r.get("packages", []))
 ))
 ok("recipe ids match catalog", set(recipes) == {x["id"] for x in cat["items"]})
+# fix.6：Alpine family 已在本分支移除（activeFamily 恒 UBUNTU），用户可见文案
+# 不得再出现该发行版名 —— EN catalog 的 coverage 条目曾残留 "Alpine only"。
+import json as _json
+for _cat_path in ("catalog.json", "catalog.zh-rCN.json"):
+    _cat = _json.load(open(os.path.join(ROOT, "app/src/main/assets/extensions", _cat_path),
+                           encoding="utf-8"))
+    ok(f"no Alpine mentions in {_cat_path}",
+       "Alpine" not in _json.dumps(_cat, ensure_ascii=False))
 ok("every available recipe has install and verify",
    all((r.get("unavailable") or (r.get("install") and r.get("verify")))
        for r in recipes.values()))

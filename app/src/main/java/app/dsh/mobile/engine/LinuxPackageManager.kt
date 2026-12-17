@@ -24,7 +24,11 @@ class LinuxPackageManager(private val ctx: Context) {
 
     private val installedSnapshots = TargetScopedCache<String, InstalledSnapshot>(15_000L)
 
-    private fun cacheKey(option: LinuxRootfsCatalog.Option): String = option.family.id
+    // fix.6：key 必须含 flavor —— 同 family 不同 flavor（BASE/DEV…）的已装快照
+    // 是不同的 dpkg 数据库视图，只用 family.id 会在 15s TTL 内互相污染（切换
+    // 形态后短暂显示错误状态）。invalidate 同键删除，跨 flavor 误清方向保守。
+    private fun cacheKey(option: LinuxRootfsCatalog.Option): String =
+        option.family.id + ":" + option.flavor.id
 
     fun invalidate(option: LinuxRootfsCatalog.Option? = null) {
         installedSnapshots.remove(cacheKey(resolve(option)))

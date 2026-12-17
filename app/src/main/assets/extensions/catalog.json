@@ -648,7 +648,7 @@
       "name": "gcovr + lcov",
       "category": "Debugging",
       "categoryKey": "debug",
-      "desc": "Code coverage report generators (Alpine only — Termux does not package them)",
+      "desc": "Code coverage report generators (Linux mode only — Termux does not package them)",
       "bins": [
         "gcovr",
         "lcov"
