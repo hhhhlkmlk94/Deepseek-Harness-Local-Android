@@ -291,9 +291,14 @@ int main(int argc, char **argv) {
         if (slave > STDERR_FILENO) close(slave);
         ioctl(STDIN_FILENO, TIOCSCTTY, 0);
         if (cwd != NULL && cwd[0] != '\0') {
-            if (chdir(cwd) != 0) _exit(125);
+            if (chdir(cwd) != 0) {
+                // fix.8：失败原因直写终端（stderr 已接 slave），不再静默 125
+                fprintf(stderr, "dsh_pty_exec: chdir %s: %s\r\n", cwd, strerror(errno));
+                _exit(125);
+            }
         }
         execv(program, &argv[4]);
+        fprintf(stderr, "dsh_pty_exec: exec %s: %s\r\n", program, strerror(errno));
         _exit(127);
     }
 

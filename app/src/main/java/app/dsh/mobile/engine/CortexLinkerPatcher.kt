@@ -4,7 +4,6 @@
 package app.dsh.mobile.engine
 
 import android.annotation.SuppressLint
-import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -39,132 +38,102 @@ object CortexLinkerPatcher {
 
     @SuppressLint("NewApi")
     internal fun isSymlink(file: File): Boolean {
-        if (Build.VERSION.SDK_INT > 0) {
-            return try {
-                val st = Os.lstat(file.absolutePath)
-                if (st != null) {
-                    OsConstants.S_ISLNK(st.st_mode)
-                } else {
-                    java.nio.file.Files.isSymbolicLink(file.toPath())
-                }
-            } catch (_: ErrnoException) {
-                false
-            } catch (_: Throwable) {
-                try {
-                    java.nio.file.Files.isSymbolicLink(file.toPath())
-                } catch (_: Throwable) {
-                    false
-                }
-            }
-        }
+        // fix.8：原 `if (Build.VERSION.SDK_INT > 0)` 恒真（minSdk 26），else 兜底
+        // 永不可达，删除死分支。
         return try {
-            java.nio.file.Files.isSymbolicLink(file.toPath())
-        } catch (_: Throwable) {
+            val st = Os.lstat(file.absolutePath)
+            if (st != null) {
+                OsConstants.S_ISLNK(st.st_mode)
+            } else {
+                java.nio.file.Files.isSymbolicLink(file.toPath())
+            }
+        } catch (_: ErrnoException) {
             false
+        } catch (_: Throwable) {
+            try {
+                java.nio.file.Files.isSymbolicLink(file.toPath())
+            } catch (_: Throwable) {
+                false
+            }
         }
     }
 
     @SuppressLint("NewApi")
     internal fun readSymlink(file: File): String? {
-        if (Build.VERSION.SDK_INT > 0) {
-            return try {
+        // fix.8：恒真条件删除（见 isSymlink 注释）。
+        return try {
                 val target = Os.readlink(file.absolutePath)
                 target ?: java.nio.file.Files.readSymbolicLink(file.toPath()).toString()
             } catch (_: ErrnoException) {
                 null
-            } catch (_: Throwable) {
-                try {
-                    java.nio.file.Files.readSymbolicLink(file.toPath()).toString()
-                } catch (_: Throwable) {
-                    null
-                }
-            }
-        }
-        return try {
-            java.nio.file.Files.readSymbolicLink(file.toPath()).toString()
         } catch (_: Throwable) {
-            null
+            try {
+                java.nio.file.Files.readSymbolicLink(file.toPath()).toString()
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
     @SuppressLint("NewApi")
     internal fun createSymlink(target: String, linkFile: File): Boolean {
-        if (Build.VERSION.SDK_INT > 0) {
-            return try {
-                Os.symlink(target, linkFile.absolutePath)
-                true
-            } catch (_: ErrnoException) {
-                false
-            } catch (_: Throwable) {
-                try {
-                    java.nio.file.Files.createSymbolicLink(
-                        linkFile.toPath(),
-                        java.nio.file.Paths.get(target)
-                    )
-                    true
-                } catch (_: Throwable) {
-                    false
-                }
-            }
-        }
+        // fix.8：恒真条件删除（见 isSymlink 注释）。
         return try {
-            java.nio.file.Files.createSymbolicLink(
-                linkFile.toPath(),
-                java.nio.file.Paths.get(target)
-            )
+            Os.symlink(target, linkFile.absolutePath)
             true
-        } catch (_: Throwable) {
+        } catch (_: ErrnoException) {
             false
+        } catch (_: Throwable) {
+            try {
+                java.nio.file.Files.createSymbolicLink(
+                    linkFile.toPath(),
+                    java.nio.file.Paths.get(target)
+                )
+                true
+            } catch (_: Throwable) {
+                false
+            }
         }
     }
-
     @SuppressLint("NewApi")
     internal fun deleteIfExists(file: File): Boolean {
-        if (Build.VERSION.SDK_INT > 0) {
-            return try {
-                Os.remove(file.absolutePath)
-                true
-            } catch (_: ErrnoException) {
-                false
-            } catch (_: Throwable) {
-                try {
-                    java.nio.file.Files.deleteIfExists(file.toPath())
-                } catch (_: Throwable) {
-                    file.delete()
-                }
-            }
-        }
+        // fix.8：恒真条件删除（见 isSymlink 注释）。
         return try {
-            java.nio.file.Files.deleteIfExists(file.toPath())
+            Os.remove(file.absolutePath)
+            true
+        } catch (_: ErrnoException) {
+            false
         } catch (_: Throwable) {
-            file.delete()
+            try {
+                java.nio.file.Files.deleteIfExists(file.toPath())
+            } catch (_: Throwable) {
+                file.delete()
+            }
         }
     }
 
     @SuppressLint("NewApi")
     internal fun atomicReplace(src: File, dst: File): Boolean {
-        if (Build.VERSION.SDK_INT > 0) {
-            return try {
-                Os.rename(src.absolutePath, dst.absolutePath)
-                true
-            } catch (_: ErrnoException) {
-                try {
-                    deleteIfExists(dst)
-                    if (src.renameTo(dst)) {
-                        true
-                    } else {
-                        src.copyTo(dst, overwrite = true)
-                        src.delete()
-                        true
-                    }
-                } catch (_: Throwable) {
-                    false
+        // fix.8：恒真条件删除（见 isSymlink 注释）。
+        return try {
+            Os.rename(src.absolutePath, dst.absolutePath)
+            true
+        } catch (_: ErrnoException) {
+            try {
+                deleteIfExists(dst)
+                if (src.renameTo(dst)) {
+                    true
+                } else {
+                    src.copyTo(dst, overwrite = true)
+                    src.delete()
+                    true
                 }
             } catch (_: Throwable) {
-                moveOnHostFallback(src, dst)
+                false
             }
+        } catch (_: Throwable) {
+            moveOnHostFallback(src, dst)
         }
-        return moveOnHostFallback(src, dst)
     }
 
     @SuppressLint("NewApi")

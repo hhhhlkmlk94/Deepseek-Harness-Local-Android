@@ -97,6 +97,22 @@ ok("script recipes have remove commands", all(
     if any(p.startswith("dsh-script:") for p in r.get("packages", []))
 ))
 ok("recipe ids match catalog", set(recipes) == {x["id"] for x in cat["items"]})
+# fix.8：catalog.bins（平台无关声明）与 recipe.bins（Linux 侧执行集）允许已知的
+# 平台差异，但不允许无意识漂移——差异集合必须落在白名单内，改了_catalog 忘了
+# recipe（或反之）会在下一次数据重整时被这里拦住。
+KNOWN_BINS_DIFF = {
+    "android-buildtools": {"d8", "zipalign"},
+    "meson": {"meson"},
+    "apk-reverse": {"d2j-dex2jar", "jadx", "baksmali", "procyon", "smali"},
+}
+for _item in cat["items"]:
+    _rec = recipes.get(_item["id"])
+    if not _rec:
+        continue
+    _diff = set(_item.get("bins") or []) ^ set(_rec.get("bins") or [])
+    _allowed = KNOWN_BINS_DIFF.get(_item["id"], set())
+    ok(f"bins diff within whitelist: {_item['id']}", _diff <= _allowed,
+       f"diff={sorted(_diff)} allowed={sorted(_allowed)}")
 # fix.6：Alpine family 已在本分支移除（activeFamily 恒 UBUNTU），用户可见文案
 # 不得再出现该发行版名 —— EN catalog 的 coverage 条目曾残留 "Alpine only"。
 import json as _json

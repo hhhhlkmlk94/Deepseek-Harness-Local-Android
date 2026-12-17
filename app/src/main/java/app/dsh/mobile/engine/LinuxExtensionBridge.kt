@@ -347,7 +347,10 @@ object LinuxExtensionBridge {
             }
         }
         if (id == QEMU_AMD64_RECIPE) {
-            val q = LinuxEnvironmentManager.get(ctx).ensureQemuAmd64(force = true, onLine = onLine)
+            // fix.8：已就绪时不再 force 全量重拉（旧值 force=true 让「已安装→再点
+            // 安装」每次都重新下载整个 amd64 rootfs 归档）。真需要重装走卸载后再装；
+            // 归档损坏的场景由 ensureQemuAmd64 内部 marker/校验兜底。
+            val q = LinuxEnvironmentManager.get(ctx).ensureQemuAmd64(force = false, onLine = onLine)
             scriptOutput(sb, q.raw)
             if (!q.ok) {
                 return LinuxPackageManager.OpResult(false, packages, sb.toString().trim().ifBlank { q.detail })

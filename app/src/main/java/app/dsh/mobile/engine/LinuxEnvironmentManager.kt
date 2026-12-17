@@ -243,7 +243,12 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      * glibc 发行版还要先下载，30MB 在网络好的时候约 5~10 秒）。
      *
      * @param force 为 true 时忽略标记强制重装（「修复」按钮）
+     *
+     * fix.8：与 [ensureCortexRuntime] 同一把对象锁（可重入）。此前无互斥，
+     * LinuxActivity 部署线程与 LinuxContainerRunner.ensureReady 并发触发时
+     * 存在双重下载/解包与双写 marker 的窗口。
      */
+    @Synchronized
     fun ensureDeployed(option: LinuxRootfsCatalog.Option, force: Boolean = false): Status {
         migrateLegacyLayout()
         val root = rootfsDir(option)
@@ -279,7 +284,8 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 if (!ensureCortexRuntime(option)) {
                     return Status(State.BROKEN, cur.rootfsVersion, detail = "Cortex runtime setup failed")
                 }
-                marker.writeText("$assetVersion\n${System.currentTimeMillis()}\n")
+                runCatching { marker.writeText("$assetVersion\n${System.currentTimeMillis()}\n") }
+                    .onFailure { Log.w(TAG, "rootfs marker write failed: ${it.message}") }
                 installLinuxCompatShims(root)
                 return cur.copy(rootfsVersion = assetVersion)
             }
@@ -328,7 +334,8 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         ensureShmDir(root)
 
         val ms = System.currentTimeMillis() - t0
-        marker.writeText("$assetVersion\n${System.currentTimeMillis()}\n")
+        runCatching { marker.writeText("$assetVersion\n${System.currentTimeMillis()}\n") }
+            .onFailure { Log.w(TAG, "rootfs marker write failed: ${it.message}") }
         LinuxContainerRunner.get(ctx).clearProbeCache()
         Log.i(TAG, "rootfs deployed (${option.family.id}): $entries entries, ${pending.size} links, ${ms}ms")
 

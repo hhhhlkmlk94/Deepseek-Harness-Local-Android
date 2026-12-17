@@ -139,6 +139,10 @@ else:
     print("  [SKIP] %s 不存在" % BINS_FIXTURE)
 
 print("\n[B] linuxOnly 标记只打在 Termux 缺包的条目上")
+# fix.8 取证（2026-12-17）：Termux stable/aarch64 官方索引（packages.termux.dev
+# dists/stable/main/binary-aarch64/Packages.gz）实测不含 poetry 与 pipx ——
+# catalog 的 pip-packaging 条目 linuxOnly=true 有据。设置 DSH_TERMUX_INDEX
+# 指向索引快照时，下方的核对从 SKIP 升级为强检查。
 TERMUX = os.environ.get("DSH_TERMUX_INDEX")
 tm = None
 if TERMUX and os.path.isfile(TERMUX):
