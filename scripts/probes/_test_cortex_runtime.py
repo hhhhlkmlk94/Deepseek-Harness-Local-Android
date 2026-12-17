@@ -72,17 +72,17 @@ def main():
     pty_c = read(os.path.join(ROOT, "app", "src", "main", "cpp", "dsh_pty_exec.c"))
     notice = read(os.path.join(ROOT, "NOTICE"))
 
-    print("[A] 随包资产固定为 Cortex v1.28.0 官方 release 内容")
-    ok(os.path.getsize(HOOK) == 279392, "A1 hook 大小为 279392 字节")
-    ok(sha256(HOOK) == "91cd02d1de7576f4bc6a8792d8f8974a8c56581b3f7b52454673a139847df0db",
-       "A2 hook SHA-256 与官方 v1.28.0 release 一致")
+    print("[A] 随包 hook 为本树重建（v1.28.0 源 + DSH spawn/execveat 修复），指纹固定")
+    ok(os.path.getsize(HOOK) == 264024, "A1 hook 大小为 264024 字节")
+    ok(sha256(HOOK) == "0f84953fcd5a92b384deed85ddf6d3f5daa1da913af3f38bca7e5c7bd3f89a7f",
+       "A2 hook SHA-256 与本树重建产物一致")
     ok(sha256(OVERLAY) == "53fad9025c1ee97352d21c125f3e20f67898ce7e20105873065164163ec13071",
        "A3 devpkgs overlay SHA-256 固定")
-    ok("const val VERSION = \"cortex-v1.28.0-dsh1\"" in runtime, "A4 DSH 运行时版本标记")
-    ok("private const val HOOK_SIZE = 279_392L" in runtime, "A5 部署时校验 hook 大小")
+    ok("const val VERSION = \"cortex-v1.28.0-dsh2\"" in runtime, "A4 DSH 运行时版本标记")
+    ok("private const val HOOK_SIZE = 264_024L" in runtime, "A5 部署时校验 hook 大小")
     ok("const val HOOK_REL = \"usr/lib/libcortex-hook.so\"" in runtime, "A6 hook 落在 rootfs/usr/lib")
     # fix.6：运行时部署也校验内容哈希，与 A2、verify-apk-assets.py 三方同源。
-    ok("91cd02d1de7576f4bc6a8792d8f8974a8c56581b3f7b52454673a139847df0db" in runtime
+    ok("0f84953fcd5a92b384deed85ddf6d3f5daa1da913af3f38bca7e5c7bd3f89a7f" in runtime
        and "HOOK_SHA256" in runtime, "A7 部署时校验 hook SHA-256（与 A2/verify 同源）")
 
     print("[B] Ubuntu 24.04 / glibc 2.39 兼容层")

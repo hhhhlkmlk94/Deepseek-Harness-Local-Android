@@ -680,6 +680,254 @@ static orig_posix_spawn_f_type real_posix_spawn(void) {
     return orig_posix_spawn;
 }
 
+// ---- posix_spawn file_actions shadow (DSH fix.7) --------------------------------------------
+//
+// glibc applies addopen/addchdir actions inside its child with __open_nocancel (inline syscalls
+// that bypass this hook's PLT interception), so an "open /tmp/build.log" action would hit the
+// Android host filesystem. Intercept the public add* functions, record what the caller asked
+// for, and when the actions carry paths apply them in our own fork()ed child through the hooked
+// open()/chdir() before the hooked execve() runs the full Cortex exec logic. No glibc-internal
+// structure is read: the shadow only remembers the arguments the caller passed.
+
+struct cortex_spawn_action {
+    int tag;        /* 0 open, 1 close, 2 dup2, 3 chdir, 4 fchdir */
+    int fd;         /* open: target fd; close: fd; dup2: oldfd; fchdir: fd */
+    int newfd;      /* dup2: newfd */
+    int oflag;
+    unsigned int mode;
+    char *path;     /* open/chdir: owned */
+};
+
+struct cortex_spawn_record {
+    const posix_spawn_file_actions_t *key;
+    int used, cap;
+    struct cortex_spawn_action *actions;
+    struct cortex_spawn_record *next;
+};
+
+static pthread_mutex_t g_spawn_records_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct cortex_spawn_record *g_spawn_records = NULL;
+
+static struct cortex_spawn_record *spawn_record_find_locked(const posix_spawn_file_actions_t *key) {
+    for (struct cortex_spawn_record *r = g_spawn_records; r; r = r->next)
+        if (r->key == key) return r;
+    return NULL;
+}
+
+static void spawn_record_upsert(const posix_spawn_file_actions_t *key, int tag, int fd, int newfd,
+                                int oflag, unsigned int mode, const char *path) {
+    if (!key) return;
+    pthread_mutex_lock(&g_spawn_records_lock);
+    struct cortex_spawn_record *r = spawn_record_find_locked(key);
+    if (!r) {
+        r = (struct cortex_spawn_record *)calloc(1, sizeof(*r));
+        if (!r) goto out;
+        r->key = key;
+        r->next = g_spawn_records;
+        g_spawn_records = r;
+    }
+    if (r->used == r->cap) {
+        int cap = r->cap ? r->cap * 2 : 8;
+        struct cortex_spawn_action *na = (struct cortex_spawn_action *)realloc(r->actions, (size_t)cap * sizeof(*na));
+        if (!na) goto out;
+        r->actions = na;
+        r->cap = cap;
+    }
+    struct cortex_spawn_action *a = &r->actions[r->used++];
+    memset(a, 0, sizeof(*a));
+    a->tag = tag;
+    a->fd = fd;
+    a->newfd = newfd;
+    a->oflag = oflag;
+    a->mode = mode;
+    if (path) {
+        size_t len = strlen(path) + 1;
+        a->path = (char *)malloc(len);
+        if (a->path) memcpy(a->path, path, len);
+    }
+out:
+    pthread_mutex_unlock(&g_spawn_records_lock);
+}
+
+/* Remove the record for this key from the table and hand it to the caller (which frees it). */
+static struct cortex_spawn_record *spawn_record_take(const posix_spawn_file_actions_t *key) {
+    if (!key) return NULL;
+    pthread_mutex_lock(&g_spawn_records_lock);
+    struct cortex_spawn_record **pp = &g_spawn_records;
+    for (; *pp; pp = &(*pp)->next) {
+        if ((*pp)->key == key) {
+            struct cortex_spawn_record *r = *pp;
+            *pp = r->next;
+            pthread_mutex_unlock(&g_spawn_records_lock);
+            return r;
+        }
+    }
+    pthread_mutex_unlock(&g_spawn_records_lock);
+    return NULL;
+}
+
+static void spawn_record_free(struct cortex_spawn_record *r) {
+    if (!r) return;
+    for (int i = 0; i < r->used; i++) free(r->actions[i].path);
+    free(r->actions);
+    free(r);
+}
+
+static int spawn_apply_actions(const struct cortex_spawn_action *a, int n) {
+    for (int i = 0; i < n; i++) {
+        switch (a[i].tag) {
+        case 0: {
+            int fd = open(a[i].path, a[i].oflag, (mode_t)a[i].mode);
+            if (fd < 0) return errno ? errno : ENOENT;
+            if (fd != a[i].fd) {
+                if (dup2(fd, a[i].fd) < 0) {
+                    int e = errno;
+                    close(fd);
+                    return e ? e : EIO;
+                }
+                close(fd);
+            }
+            break;
+        }
+        case 1:
+            close(a[i].fd);
+            break;
+        case 2:
+            if (dup2(a[i].fd, a[i].newfd) < 0) return errno ? errno : EIO;
+            break;
+        case 3:
+            if (chdir(a[i].path) < 0) return errno ? errno : EIO;
+            break;
+        case 4:
+            if (fchdir(a[i].fd) < 0) return errno ? errno : EIO;
+            break;
+        }
+    }
+    return 0;
+}
+
+static void spawn_apply_attrs(const posix_spawnattr_t *attrp) {
+    if (!attrp) return;
+    short flags = 0;
+    if (posix_spawnattr_getflags(attrp, &flags) != 0) return;
+    if (flags & POSIX_SPAWN_SETPGROUP) {
+        pid_t pg = 0;
+        if (posix_spawnattr_getpgroup(attrp, &pg) == 0) setpgid(0, pg);
+    }
+    if (flags & POSIX_SPAWN_SETSIGMASK) {
+        sigset_t m;
+        if (posix_spawnattr_getsigmask(attrp, &m) == 0) sigprocmask(SIG_SETMASK, &m, NULL);
+    }
+    if (flags & POSIX_SPAWN_SETSIGDEF) {
+        sigset_t d;
+        if (posix_spawnattr_getsigdefault(attrp, &d) == 0) {
+            for (int s = 1; s < 64; s++)
+                if (sigismember(&d, s) == 1) signal(s, SIG_DFL);
+        }
+    }
+    if (flags & POSIX_SPAWN_SETSCHEDULER) {
+        int pol = 0;
+        struct sched_param sp;
+        memset(&sp, 0, sizeof(sp));
+        if (posix_spawnattr_getschedpolicy(attrp, &pol) == 0 &&
+            posix_spawnattr_getschedparam(attrp, &sp) == 0)
+            sched_setscheduler(0, pol, &sp);
+    }
+#ifdef POSIX_SPAWN_SETSID
+    if (flags & POSIX_SPAWN_SETSID) setsid();
+#endif
+    // POSIX_SPAWN_RESETIDS is deliberately not applied: only meaningful for setuid binaries,
+    // which the guest paths we serve do not use.
+}
+
+/* Run the recorded actions in a fork()ed child, then exec through the hooked execve() so the
+ * full Cortex logic (shebang, static Go patching, ld.so wrapping) applies, exactly like a
+ * direct execve() of the same path would. Returns 0 on success, an errno value otherwise. */
+static int cortex_spawn_with_actions(pid_t *pid, const char *exec_path, char *const argv[],
+                                     char *const envp[], const struct cortex_spawn_action *acts,
+                                     int nacts, const posix_spawnattr_t *attrp) {
+    pid_t child = fork();
+    if (child < 0) return errno ? errno : EAGAIN;
+    if (child == 0) {
+        int e = spawn_apply_actions(acts, nacts);
+        if (e == 0) {
+            spawn_apply_attrs(attrp);
+            execve(exec_path, (char *const *)argv, (char *const *)envp);
+            e = errno ? errno : EACCES;
+        }
+        _exit(127);
+    }
+    if (pid) *pid = child;
+    return 0;
+}
+
+/* Apply-or-forward wrapper used by every posix_spawn call site: with a recorded file_actions
+ * it spawns through our fork path (so the actions hit the hooked open/chdir), without one it
+ * forwards to the C library's posix_spawn as before. */
+static int cortex_orig_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *file_actions,
+                             const posix_spawnattr_t *attrp, char *const argv[], char *const envp[]) {
+    struct cortex_spawn_record *rec = spawn_record_take(file_actions);
+    if (!rec || rec->used == 0) {
+        spawn_record_free(rec);
+        orig_posix_spawn_f_type o = real_posix_spawn();
+        return o ? o(pid, path, file_actions, attrp, argv, envp) : ENOSYS;
+    }
+    int r = cortex_spawn_with_actions(pid, path, argv, envp, rec->actions, rec->used, attrp);
+    spawn_record_free(rec);
+    return r;
+}
+
+int posix_spawn_file_actions_addopen(posix_spawn_file_actions_t *fa, int fd, const char *path,
+                                     int oflag, mode_t mode) {
+    static int (*real_add)(posix_spawn_file_actions_t *, int, const char *, int, mode_t) = NULL;
+    if (!real_add) real_add = (int (*)(posix_spawn_file_actions_t *, int, const char *, int, mode_t))dlsym(RTLD_NEXT, "posix_spawn_file_actions_addopen");
+    int r = real_add ? real_add(fa, fd, path, oflag, mode) : -1;
+    spawn_record_upsert(fa, 0, fd, -1, oflag, (unsigned int)mode, path);
+    return r;
+}
+
+int posix_spawn_file_actions_addclose(posix_spawn_file_actions_t *fa, int fd) {
+    static int (*real_add)(posix_spawn_file_actions_t *, int) = NULL;
+    if (!real_add) real_add = (int (*)(posix_spawn_file_actions_t *, int))dlsym(RTLD_NEXT, "posix_spawn_file_actions_addclose");
+    int r = real_add ? real_add(fa, fd) : -1;
+    spawn_record_upsert(fa, 1, fd, -1, 0, 0, NULL);
+    return r;
+}
+
+int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t *fa, int fd, int newfd) {
+    static int (*real_add)(posix_spawn_file_actions_t *, int, int) = NULL;
+    if (!real_add) real_add = (int (*)(posix_spawn_file_actions_t *, int, int))dlsym(RTLD_NEXT, "posix_spawn_file_actions_adddup2");
+    int r = real_add ? real_add(fa, fd, newfd) : -1;
+    spawn_record_upsert(fa, 2, fd, newfd, 0, 0, NULL);
+    return r;
+}
+
+int posix_spawn_file_actions_addchdir_np(posix_spawn_file_actions_t *fa, const char *path) {
+    static int (*real_add)(posix_spawn_file_actions_t *, const char *) = NULL;
+    if (!real_add) real_add = (int (*)(posix_spawn_file_actions_t *, const char *))dlsym(RTLD_NEXT, "posix_spawn_file_actions_addchdir_np");
+    int r = real_add ? real_add(fa, path) : -1;
+    spawn_record_upsert(fa, 3, -1, -1, 0, 0, path);
+    return r;
+}
+
+int posix_spawn_file_actions_addfchdir_np(posix_spawn_file_actions_t *fa, int fd) {
+    static int (*real_add)(posix_spawn_file_actions_t *, int) = NULL;
+    if (!real_add) real_add = (int (*)(posix_spawn_file_actions_t *, int))dlsym(RTLD_NEXT, "posix_spawn_file_actions_addfchdir_np");
+    int r = real_add ? real_add(fa, fd) : -1;
+    spawn_record_upsert(fa, 4, fd, -1, 0, 0, NULL);
+    return r;
+}
+
+int posix_spawn_file_actions_destroy(posix_spawn_file_actions_t *fa) {
+    if (fa) {
+        struct cortex_spawn_record *r = spawn_record_take(fa);
+        spawn_record_free(r);
+    }
+    static int (*real_destroy)(posix_spawn_file_actions_t *) = NULL;
+    if (!real_destroy) real_destroy = (int (*)(posix_spawn_file_actions_t *))dlsym(RTLD_NEXT, "posix_spawn_file_actions_destroy");
+    return real_destroy ? real_destroy(fa) : 0;
+}
+
 static int cortex_posix_spawn(pid_t *pid, const char *path,
                               const posix_spawn_file_actions_t *file_actions,
                               const posix_spawnattr_t *attrp,
@@ -701,9 +949,8 @@ static int spawn_script(pid_t *pid, const char *script, struct exec_probe *probe
     if (!new_argv) return ENOMEM;
     int ret;
     if (is_host_interpreter(rewritten_interp)) {
-        orig_posix_spawn_f_type orig_posix_spawn = real_posix_spawn();
         char **sys_env = clean_env_for_system(envp);
-        ret = orig_posix_spawn ? orig_posix_spawn(pid, rewritten_interp, file_actions, attrp, new_argv, sys_env) : ENOSYS;
+        ret = cortex_orig_spawn(pid, rewritten_interp, file_actions, attrp, new_argv, sys_env);
         free_modified_env(sys_env, envp);
     } else {
         ret = cortex_posix_spawn(pid, rewritten_interp, file_actions, attrp, new_argv, envp, depth + 1);
@@ -716,7 +963,6 @@ static int cortex_posix_spawn(pid_t *pid, const char *path,
                               const posix_spawn_file_actions_t *file_actions,
                               const posix_spawnattr_t *attrp,
                               char *const argv[], char *const envp[], int depth) {
-    orig_posix_spawn_f_type orig_posix_spawn = real_posix_spawn();
 
     const char *caller_path = path;
     char abs_buf[PATH_MAX];
@@ -832,20 +1078,18 @@ static int cortex_posix_spawn(pid_t *pid, const char *path,
         build_ld_library_path(orig_ep, probe.runpath, probe.runpath_is_rpath, elf_target, ld_lib_path, sizeof(ld_lib_path));
         char **new_argv = build_ldso_argv(ld_so, hook_so, ld_lib_path, elf_target, prog_name, argv);
         if (new_argv) {
-            if (orig_posix_spawn) {
-                ret = orig_posix_spawn(pid, ld_so, file_actions, attrp, new_argv, new_envp);
-                if (ret == EACCES && chmod(ld_so, 0755) == 0) {
-                    // ld.so without its exec bit (an unusual restore): fix it once and retry
-                    ret = orig_posix_spawn(pid, ld_so, file_actions, attrp, new_argv, new_envp);
-                }
+            // fix.7: route through cortex_orig_spawn so a recorded file_actions (open/chdir on
+            // guest paths) is applied by our fork path; glibc's own spawn would bypass the hook.
+            ret = cortex_orig_spawn(pid, ld_so, file_actions, attrp, new_argv, new_envp);
+            if (ret == EACCES && chmod(ld_so, 0755) == 0) {
+                // ld.so without its exec bit (an unusual restore): fix it once and retry
+                ret = cortex_orig_spawn(pid, ld_so, file_actions, attrp, new_argv, new_envp);
             }
             free(new_argv);
         }
     } else {
         if (in_root && probe.is_elf && !probe.is_dynamic) prepare_static_program(elf_target);
-        if (orig_posix_spawn) {
-            ret = orig_posix_spawn(pid, target, file_actions, attrp, argv, new_envp);
-        }
+        ret = cortex_orig_spawn(pid, target, file_actions, attrp, argv, new_envp);
     }
 
     if (ret != 0) {
@@ -918,6 +1162,38 @@ int posix_spawnp(pid_t *pid, const char *file,
     }
     // If not found in PATH or standard paths, return ENOENT without spawning zombie
     return ENOENT;
+}
+
+// ---- execveat() / fexecve() (DSH fix.7) -----------------------------------------------------
+//
+// glibc's fexecve() and every execveat() call ran the kernel directly and bypassed the whole
+// Cortex logic: no path mapping, no static Go patching, no ld.so wrapping, and the guest then
+// saw the host environment. Resolve the target to a path and hand it to the hooked execve():
+// - absolute pathname: mapped and processed like execve();
+// - relative pathname with a directory fd: /proc/self/fd/<dirfd>/<path> when the fd is a
+//   directory, otherwise the call fails with the kernel's error (ENOENT / ENOTDIR);
+// - AT_EMPTY_PATH ("" or flag): /proc/self/fd/<fd>, so a static Go binary still gets patched
+//   and a dynamic binary runs through its own PT_INTERP (the fd stays open across exec).
+
+static int cortex_execveat(int dirfd, const char *pathname, char *const argv[], char *const envp[], int flags) {
+    char buf[PATH_MAX];
+    const char *target = pathname;
+    if (!pathname || !*pathname || (flags & AT_EMPTY_PATH)) {
+        snprintf(buf, sizeof(buf), "/proc/self/fd/%d", dirfd);
+        target = buf;
+    } else if (pathname[0] != '/') {
+        snprintf(buf, sizeof(buf), "/proc/self/fd/%d/%s", dirfd, pathname);
+        target = buf;
+    }
+    return execve(target, argv, envp);
+}
+
+int execveat(int dirfd, const char *pathname, char *const argv[], char *const envp[], int flags) {
+    return cortex_execveat(dirfd, pathname, argv, envp, flags);
+}
+
+int fexecve(int fd, char *const argv[], char *const envp[]) {
+    return cortex_execveat(fd, "", argv, envp, AT_EMPTY_PATH);
 }
 
 // ---- system(), popen() and pclose() ---------------------------------------------------------

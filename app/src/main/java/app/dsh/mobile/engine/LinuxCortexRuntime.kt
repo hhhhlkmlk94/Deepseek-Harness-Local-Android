@@ -25,7 +25,7 @@ object LinuxCortexRuntime {
     private const val TAG = "LinuxCortex"
 
     /** Bump together with the borrowed hook binary. */
-    const val VERSION = "cortex-v1.28.0-dsh1"
+    const val VERSION = "cortex-v1.28.0-dsh2"
 
     const val HOOK_ASSET = "linux/libcortex-hook-arm64.so"
 
@@ -40,17 +40,18 @@ object LinuxCortexRuntime {
     private const val RUNTIME_MARKER = "etc/dsh-cortex-runtime"
     private const val GLIBC_MARKER = "etc/dsh-cortex-glibc"
     private const val APT_PIN_FILE = "etc/apt/preferences.d/01dsh-cortex-pins"
-    private const val HOOK_SIZE = 279_392L
+    private const val HOOK_SIZE = 264_024L
 
     /**
-     * fix.6：hook 资产的内容指纹（Cortex v1.28.0 官方 release 二进制）。
+     * fix.7：hook 资产的内容指纹（本树源码重建：v1.28.0 源 + DSH spawn/execveat 修复）。
      * 字节数可被「恰好同长度的坏资产」骗过，SHA-256 不可；与
      * scripts/probes/_test_cortex_runtime.py 的 A2 断言、scripts/verify-apk-assets.py
      * 的发布校验共用同一常量值。升级 hook 时必须与本文件 [VERSION]、
-     * [HOOK_SIZE] 三处同步，且探针 A1/A2 会强制资产本身一致。
+     * [HOOK_SIZE] 三处同步，且探针 A1/A2 会强制资产本身一致。重建命令见
+     * third_party/cortex/README.md「Rebuild reference」。
      */
     private const val HOOK_SHA256 =
-        "91cd02d1de7576f4bc6a8792d8f8974a8c56581b3f7b52454673a139847df0db"
+        "0f84953fcd5a92b384deed85ddf6d3f5daa1da913af3f38bca7e5c7bd3f89a7f"
 
     private val APT_PINS = """
         Explanation: Keep the Android-safe patched glibc; stock upgrades would restore syscalls blocked by Android's seccomp filter.

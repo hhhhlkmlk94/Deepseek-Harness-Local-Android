@@ -315,6 +315,15 @@ static int prepare_static_program_ex(const char *path, int go_only) {
                 }
             }
             // ETXTBSY: the program is running right now, so it was handled when it started.
+            // DSH fix.7: treat the open() failure itself the same way. Two processes starting
+            // the same static binary concurrently used to turn the loser's ETXTBSY into a
+            // total=-1 abort, and the winner's unpatched exec then died on Android's seccomp
+            // filter. Skipping the segment here is safe: either the other process patched it,
+            // or this process's own copy is what the patching started from.
+            if (wfd < 0 && errno == ETXTBSY) {
+                free(code);
+                continue;
+            }
             if (wfd < 0 || pwrite(wfd, code, len, (off_t)ph[i].offset) != (ssize_t)len) {
                 free(code);
                 total = -1;
