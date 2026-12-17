@@ -40,7 +40,7 @@ object LinuxCortexRuntime {
     private const val RUNTIME_MARKER = "etc/dsh-cortex-runtime"
     private const val GLIBC_MARKER = "etc/dsh-cortex-glibc"
     private const val APT_PIN_FILE = "etc/apt/preferences.d/01dsh-cortex-pins"
-    private const val HOOK_SIZE = 264_024L
+    private const val HOOK_SIZE = 263_976L
 
     /**
      * fix.7：hook 资产的内容指纹（本树源码重建：v1.28.0 源 + DSH spawn/execveat 修复）。
@@ -51,7 +51,7 @@ object LinuxCortexRuntime {
      * third_party/cortex/README.md「Rebuild reference」。
      */
     private const val HOOK_SHA256 =
-        "0f84953fcd5a92b384deed85ddf6d3f5daa1da913af3f38bca7e5c7bd3f89a7f"
+        "9c130f80c5e842626acbb9035dfdcff280a1ca0fcd0e3d6245ce4dce0596f65a"
 
     private val APT_PINS = """
         Explanation: Keep the Android-safe patched glibc; stock upgrades would restore syscalls blocked by Android's seccomp filter.

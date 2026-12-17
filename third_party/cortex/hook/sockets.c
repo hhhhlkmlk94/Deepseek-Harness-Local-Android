@@ -185,8 +185,17 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen) {
             struct sockaddr_un mod_sun;
             memset(&mod_sun, 0, sizeof(mod_sun));
             mod_sun.sun_family = AF_UNIX;
-            rewrite_unix_socket_path(sun->sun_path, mod_sun.sun_path, sizeof(mod_sun.sun_path));
-            return orig_bind ? orig_bind(sockfd, (struct sockaddr *)&mod_sun, sizeof(mod_sun)) : -1;
+            // fix.8：内核允许 addrlen == offsetof+len（路径无 NUL 结尾），直接按
+            // C 字符串读会越过调用方缓冲。按 addrlen 截断后再改写。
+            size_t plen = (size_t)(addrlen - offsetof(struct sockaddr_un, sun_path));
+            if (plen >= sizeof(mod_sun.sun_path)) plen = sizeof(mod_sun.sun_path) - 1;
+            char path_buf[sizeof(mod_sun.sun_path)];
+            memcpy(path_buf, sun->sun_path, plen);
+            path_buf[plen] = '\0';
+            if (rewrite_unix_socket_path(path_buf, mod_sun.sun_path, sizeof(mod_sun.sun_path)) != NULL) {
+                return orig_bind ? orig_bind(sockfd, (struct sockaddr *)&mod_sun, sizeof(mod_sun)) : -1;
+            }
+            return orig_bind ? orig_bind(sockfd, addr, addrlen) : -1;
         }
     }
     int ret = orig_bind ? orig_bind(sockfd, addr, addrlen) : -1;
@@ -232,7 +241,13 @@ int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen) {
             struct sockaddr_un mod_sun;
             memset(&mod_sun, 0, sizeof(mod_sun));
             mod_sun.sun_family = AF_UNIX;
-            rewrite_unix_socket_path(sun->sun_path, mod_sun.sun_path, sizeof(mod_sun.sun_path));
+            // fix.8：与 bind 相同——按 addrlen 截断读取，避免无 NUL 结尾路径越界。
+            size_t plen = (size_t)(addrlen - offsetof(struct sockaddr_un, sun_path));
+            if (plen >= sizeof(mod_sun.sun_path)) plen = sizeof(mod_sun.sun_path) - 1;
+            char path_buf[sizeof(mod_sun.sun_path)];
+            memcpy(path_buf, sun->sun_path, plen);
+            path_buf[plen] = '\0';
+            rewrite_unix_socket_path(path_buf, mod_sun.sun_path, sizeof(mod_sun.sun_path));
             return orig_connect ? orig_connect(sockfd, (struct sockaddr *)&mod_sun, sizeof(mod_sun)) : -1;
         }
     }

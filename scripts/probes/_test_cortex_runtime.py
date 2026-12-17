@@ -73,16 +73,16 @@ def main():
     notice = read(os.path.join(ROOT, "NOTICE"))
 
     print("[A] 随包 hook 为本树重建（v1.28.0 源 + DSH spawn/execveat 修复），指纹固定")
-    ok(os.path.getsize(HOOK) == 264024, "A1 hook 大小为 264024 字节")
-    ok(sha256(HOOK) == "0f84953fcd5a92b384deed85ddf6d3f5daa1da913af3f38bca7e5c7bd3f89a7f",
+    ok(os.path.getsize(HOOK) == 263976, "A1 hook 大小为 263976 字节")
+    ok(sha256(HOOK) == "9c130f80c5e842626acbb9035dfdcff280a1ca0fcd0e3d6245ce4dce0596f65a",
        "A2 hook SHA-256 与本树重建产物一致")
     ok(sha256(OVERLAY) == "53fad9025c1ee97352d21c125f3e20f67898ce7e20105873065164163ec13071",
        "A3 devpkgs overlay SHA-256 固定")
     ok("const val VERSION = \"cortex-v1.28.0-dsh2\"" in runtime, "A4 DSH 运行时版本标记")
-    ok("private const val HOOK_SIZE = 264_024L" in runtime, "A5 部署时校验 hook 大小")
+    ok("private const val HOOK_SIZE = 263_976L" in runtime, "A5 部署时校验 hook 大小")
     ok("const val HOOK_REL = \"usr/lib/libcortex-hook.so\"" in runtime, "A6 hook 落在 rootfs/usr/lib")
     # fix.6：运行时部署也校验内容哈希，与 A2、verify-apk-assets.py 三方同源。
-    ok("0f84953fcd5a92b384deed85ddf6d3f5daa1da913af3f38bca7e5c7bd3f89a7f" in runtime
+    ok("9c130f80c5e842626acbb9035dfdcff280a1ca0fcd0e3d6245ce4dce0596f65a" in runtime
        and "HOOK_SHA256" in runtime, "A7 部署时校验 hook SHA-256（与 A2/verify 同源）")
 
     print("[B] Ubuntu 24.04 / glibc 2.39 兼容层")
@@ -97,6 +97,11 @@ def main():
     ok("CortexDevPackages.ensureInstalled" in runtime, "B5 安装 libc6-dev 等 5 个开发包")
     ok('GLIBC_SERIES = "2.39"' in read(os.path.join(ENGINE, "CortexDevPackages.kt")),
        "B6 overlay 要求 glibc 2.39")
+    # fix.8：GLIBC_SERIES 与 rootfs catalog 的 libc 字面量必须同源 —— 两处独立
+    # 维护时，rootfs 升 24.10（glibc 2.40）会让 ensure() 硬失败且报错不可操作。
+    ok('libc = "glibc 2.39"' in catalog and 'GLIBC_SERIES = "2.39"' in
+       read(os.path.join(ENGINE, "CortexDevPackages.kt")),
+       "B6d rootfs catalog libc 与 overlay GLIBC_SERIES 一致（同升同降）")
     ok('APT::Sandbox::Seccomp \\"false\\";' in catalog or 'APT::Sandbox::Seccomp "false";' in catalog,
        "B6b apt 关闭自己的 seccomp，避免与 Android app 过滤器叠加")
     ok('GODEBUG="${GODEBUG:-netdns=cgo}"' in read(SCRIPT),

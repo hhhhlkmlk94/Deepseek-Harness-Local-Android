@@ -52,10 +52,10 @@ def main() -> int:
         # 的 hook .so 是整条 Linux 链路的命门，字节数能被同长度坏资产骗过，
         # 哈希不能。常量值与探针 A2/A3、LinuxCortexRuntime.HOOK_SHA256 同源。
         hook = z.read("assets/linux/libcortex-hook-arm64.so")
-        if len(hook) != 264024:
-            fail(f"hook size mismatch: {len(hook)} != 264024")
+        if len(hook) != 263976:
+            fail(f"hook size mismatch: {len(hook)} != 263976")
         if hashlib.sha256(hook).hexdigest() != \
-                "0f84953fcd5a92b384deed85ddf6d3f5daa1da913af3f38bca7e5c7bd3f89a7f":
+                "9c130f80c5e842626acbb9035dfdcff280a1ca0fcd0e3d6245ce4dce0596f65a":
             fail("libcortex-hook-arm64.so sha256 mismatch with pinned rebuilt Cortex asset")
         overlay_name = "assets/linux/devpkgs-arm64.tar.gz" \
             if "assets/linux/devpkgs-arm64.tar.gz" in names else "assets/linux/devpkgs-arm64.tar"

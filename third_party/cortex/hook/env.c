@@ -16,7 +16,10 @@ static char **clean_env_for_system(char *const envp[]) {
         char first = envp[i][0];
         if (!((first == 'L' && (strncmp(envp[i], "LD_PRELOAD=", 11) == 0 ||
                                 strncmp(envp[i], "LD_LIBRARY_PATH=", 16) == 0)) ||
-              (first == 'G' && strncmp(envp[i], "GLIBC_TUNABLES=", 15) == 0))) {
+              (first == 'G' && strncmp(envp[i], "GLIBC_TUNABLES=", 15) == 0) ||
+              // fix.8：不把 hook 的内部簿记变量（CORTEX_ROOT / CORTEX_IDS /
+              // CORTEX_REAL_EXE …）泄漏进「干净环境」的宿主程序。
+              (first == 'C' && strncmp(envp[i], "CORTEX_", 7) == 0))) {
             if (first == 'P' && strncmp(envp[i], "PATH=", 5) == 0) {
                 has_path = 1;
                 size_t plen = strlen(envp[i]);

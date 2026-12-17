@@ -193,9 +193,16 @@ def patch_elf_bytes(data, filename):
 
     return data, patched_count
 
+_ENOSYS_MARKERS = (b"\xa0\x04\x80\x92", b"\x25\x00\xe0\xe3")  # aarch64 movn x0,#37 / arm mvn r0,#37
+
+def _has_enosys_marker(data):
+    return any(m in data for m in _ENOSYS_MARKERS)
+
 def patch_tar_ld(tar_path):
     print(f"Checking and patching dynamic linkers and libc in {tar_path}...")
     count = 0
+    global already_patched_any
+    already_patched_any = False
     with tarfile.open(tar_path, "r") as tin:
         members = tin.getmembers()
         with tarfile.open(tar_path + ".tmp", "w") as tout:
@@ -247,6 +254,8 @@ def patch_tar_ld(tar_path):
                     if file_patched > 0:
                         count += file_patched
                         print(f"Total patched in {m.name}: {file_patched}")
+                    elif _has_enosys_marker(data):
+                        already_patched_any = True
                     m.size = len(data)
                     tout.addfile(m, io.BytesIO(data))
                 elif f:
@@ -256,8 +265,19 @@ def patch_tar_ld(tar_path):
     os.replace(tar_path + ".tmp", tar_path)
     print(f"Finished patching {tar_path}: {count} occurrences patched.")
     if count <= 0:
-        print(f"ERROR: Zero seccomp syscall occurrences patched in {tar_path}!")
-        sys.exit(1)
+        # fix.8: distinguish "already patched" from "nothing eligible". A second run found no
+        # live call sites because the mov instructions were replaced on the first pass — that is
+        # success, not an error. The old code os.replace()d the tar first and then exited 1,
+        # leaving the caller unable to tell an already-patched tar from a broken one.
+        # Detection: a patched file carries `mov x8, #0x1b3` (clone3 selector) nowhere but does
+        # carry an ENOSYS movn (x0, #37 = -38) right after a syscall-shaped window; approximate
+        # by looking for our ENOSYS encoding anywhere in the extracted members we scanned.
+        already = already_patched_any
+        if already:
+            print(f"{tar_path}: no live call sites but ENOSYS markers present — already patched, OK.")
+        else:
+            print(f"ERROR: Zero seccomp syscall occurrences patched in {tar_path}!")
+            sys.exit(1)
 
 def main():
     if os.path.exists("app/src/main/assets/bootstrap-arm64.tar"):
