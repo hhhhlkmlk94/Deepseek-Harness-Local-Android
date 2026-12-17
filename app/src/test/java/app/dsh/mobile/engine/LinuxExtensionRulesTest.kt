@@ -30,7 +30,10 @@ class LinuxExtensionRulesTest {
         install: List<String> = emptyList(),
         verify: List<String> = emptyList(),
         bins: List<String> = emptyList(),
-    ) = LinuxExtensionBridge.Recipe(id, packages, versions, install, verify, bins, partial, unavailable)
+        requires: List<String> = emptyList(),
+        version: String = "",
+        remove: List<String> = emptyList(),
+    ) = LinuxExtensionBridge.Recipe(id, packages, requires, versions, install, verify, bins, partial, unavailable, version, remove)
 
     private fun ext(
         id: String,
@@ -93,6 +96,15 @@ class LinuxExtensionRulesTest {
                     verify = listOf("dpkg-query aapt apksigner gradle"),
                     bins = listOf("aapt", "apksigner", "gradle"),
                 ),
+                "jadx" to rc(
+                    "jadx", listOf("dsh-script:jadx"),
+                    requires = listOf("curl", "unzip"),
+                    install = listOf("curl -fsSL -o /opt/jadx.zip URL"),
+                    verify = listOf("command -v jadx"),
+                    remove = listOf("rm -rf /opt/jadx"),
+                    bins = listOf("jadx"),
+                    version = "1.5.7",
+                ),
                 "zig" to rc("zig", emptyList(), unavailable = "not packaged in Ubuntu 24.04"),
             )
         )
@@ -152,6 +164,15 @@ class LinuxExtensionRulesTest {
         assertEquals(EntryState.COMPLETE, brokenBin.entry)
         assertEquals(listOf("clang-18"), brokenBin.missingBins)
         assertFalse(brokenBin.ok)
+    }
+
+    @Test
+    fun scriptRecipeExposesCommandMetadata() {
+        val jadx = ext("jadx", listOf("dsh-script:jadx"), bins = listOf("jadx"))
+        assertNull(LinuxExtensionBridge.unavailableReason(jadx, ubuntu))
+        assertEquals(listOf("dsh-script:jadx"), LinuxExtensionBridge.resolvePackages(jadx, null, ubuntu))
+        assertEquals(listOf("curl -fsSL -o /opt/jadx.zip URL"), LinuxExtensionBridge.installCommands(jadx))
+        assertEquals(listOf("command -v jadx"), LinuxExtensionBridge.verifyCommands(jadx))
     }
 
     @Test
