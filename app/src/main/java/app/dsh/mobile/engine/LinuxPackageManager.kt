@@ -2,6 +2,7 @@ package app.dsh.mobile.engine
 
 import android.content.Context
 import android.util.Log
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -132,7 +133,22 @@ class LinuxPackageManager(private val ctx: Context) {
                 if (name.isNotEmpty()) map[name] = parts[2].trim()
             }
         }
-        Log.i(TAG, "dpkg installed packages: ${map.size} target=$key")
+        // 脚本型扩展（jadx/dex2jar/uv/Android SDK 等）不经过 dpkg，安装成功后由
+        // LinuxExtensionBridge 写入 var/lib/dsh-ext/<id>/installed。把它们映射成
+        // 虚拟包 dsh-script:<id>，后续 UI、/ext/list、health 与 repair 全部共用同一份
+        // 已安装快照，不必再维护第二套状态源。
+        val extDir = File(env.rootfsDir(opt), "var/lib/dsh-ext")
+        extDir.listFiles()?.forEach { dir ->
+            val marker = File(dir, "installed")
+            if (dir.isDirectory && marker.isFile) {
+                val version = runCatching {
+                    marker.readText().lineSequence().firstOrNull()?.trim().orEmpty()
+                }.getOrDefault("")
+                map[LinuxExtensionBridge.SCRIPT_PREFIX + dir.name] =
+                    version.ifBlank { "installed" }
+            }
+        }
+        Log.i(TAG, "installed packages: ${map.size} (incl. script markers) target=$key")
         val snap = InstalledSnapshot(true, map)
         installedSnapshots.put(key, snap)
         return snap

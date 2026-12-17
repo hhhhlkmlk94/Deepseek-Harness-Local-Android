@@ -45,7 +45,7 @@ ok("bridge handles partial note", "r.partial" in src and "fun partialNote(" in s
 ok("bridge handles unavailable", "r.unavailable" in src and "fun unavailableReason(" in src)
 
 # recipe + index checks
-models = ["openjdk-17", "python", "clang", "php", "android-buildtools", "apk-reverse", "mono", "dotnet", "lua", "media-tools"]
+models = ["openjdk-17", "python", "clang", "php", "android-buildtools", "apk-reverse", "mono", "dotnet", "lua", "jadx", "uv", "android-ndk"]
 ok("key recipes exist", all(k in recipes for k in models), [k for k in models if k not in recipes])
 ok("openjdk default package", recipes.get("openjdk-17", {}).get("packages") == ["openjdk-17-jdk"])
 versions = {v["id"]: v for v in recipes.get("openjdk-17", {}).get("versions", [])}
@@ -57,26 +57,45 @@ ok("php 8.3 available, 8.2/8.4 unavailable",
    phpv.get("php83", {}).get("packages") == ["php8.3"]
    and not phpv.get("php82", {}).get("packages")
    and not phpv.get("php84", {}).get("packages"))
-ok("ubuntu-specific renames",
-   "fd-find" in recipes.get("cli-tools", {}).get("packages", [])
+ok("ubuntu-specific renames and requires",
+   "fd-find" in recipes.get("cli-tools", {}).get("requires", [])
    and "python3-poetry" in recipes.get("pip-packaging", {}).get("packages", [])
-   and "yt-dlp" in recipes.get("media-tools", {}).get("packages", [])
    and "mono-complete" in recipes.get("mono", {}).get("packages", []))
-ok("android-buildtools partial aapt2/d8",
-   recipes.get("android-buildtools", {}).get("partial") == ["aapt2", "d8"]
-   and "aapt" in recipes.get("android-buildtools", {}).get("packages", []))
-ok("apk-reverse has apktool + jdk", set(["apktool", "openjdk-21-jdk"]).issubset(set(recipes.get("apk-reverse", {}).get("packages", []))))
+ok("android-buildtools has full apt toolchain",
+   recipes.get("android-buildtools", {}).get("partial") in (None, [])
+   and "aapt" in recipes.get("android-buildtools", {}).get("packages", [])
+   and "zipalign" in recipes.get("android-buildtools", {}).get("packages", [])
+   and "aapt2" in recipes.get("android-buildtools", {}).get("bins", []))
+ok("r8 recipe provides d8/r8/retrace",
+   set(["d8", "r8", "retrace"]).issubset(set(recipes.get("r8", {}).get("bins", []))))
+ok("apk-reverse has apktool + jdk + smali + procyon",
+   set(["apktool", "openjdk-21-jdk", "libsmali-java", "procyon-decompiler"]).issubset(set(recipes.get("apk-reverse", {}).get("packages", []))))
 
 missing = []
 for rid, r in recipes.items():
     for p in r.get("packages", []):
+        if p.startswith("dsh-script:"):
+            continue
         if p not in have:
             missing.append(f"{rid}:{p}")
+    for p in r.get("requires", []):
+        if p not in have:
+            missing.append(f"{rid}:requires:{p}")
     for v in r.get("versions", []):
         for p in v.get("packages", []):
             if p not in have:
                 missing.append(f"{rid}/{v['id']}:{p}")
-ok("every recipe apt package exists in noble index", not missing, ",".join(missing[:8]))
+ok("every recipe apt package/requires exists in noble index", not missing, ",".join(missing[:8]))
+ok("script recipes use explicit requires", all(
+    r.get("requires") and all(p in have for p in r.get("requires", []))
+    for r in recipes.values()
+    if any(p.startswith("dsh-script:") for p in r.get("packages", [])) and r.get("id") != "qemu-amd64"
+))
+ok("script recipes have remove commands", all(
+    bool(r.get("remove"))
+    for r in recipes.values()
+    if any(p.startswith("dsh-script:") for p in r.get("packages", []))
+))
 ok("recipe ids match catalog", set(recipes) == {x["id"] for x in cat["items"]})
 ok("every available recipe has install and verify",
    all((r.get("unavailable") or (r.get("install") and r.get("verify")))

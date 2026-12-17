@@ -1,103 +1,84 @@
 #!/usr/bin/env python3
-"""终端工具 / 媒体 / 组网三类扩展接入的静态契约探针。
+"""精选后的扩展中心契约探针。
 
-守八类不变量（每条都能反向改坏变红）：
-  A. 新条目都已录入，中英 catalog 结构与字段逐条一致
-  B. rootOnly 只打在「真的需要 root 才有用」的条目上，且不能和 linuxOnly 混用错误
-  C. rootOnly 在 UI 层真的被读（状态行 + 安装前提示），不是只加了个字段
-  D. 新条目 iconRes 都有 drawable
-  E. 分类字符串五语种齐全、categoryColor 有 cli/net 分支
-  F. Termux 包名与 UNAVAILABLE 表在真实索引里成立（不凭印象）
-  G. bins 声明与 .deb 实际内容一致（事实表比对）
-  H. 反例守卫：探针自身能识别退化
-
-为什么 B/C 要分开两组：`rootOnly` 与既有的 `linuxOnly` 是两个不同维度 ——
-linuxOnly 是「这个包装不上」，rootOnly 是「装得上但没 root 用不了」。
-最容易出的错正是把两者当成一件事（比如给 cloudflared 打 rootOnly，
-可它是纯用户态隧道，根本不建虚拟网卡）。B 组锁语义，C 组锁接线。
+旧版 60 条目里混有与 Android ARM64-v8a 逆向/构建/汉化无关的媒体、组网、
+跨平台语言和裸机交叉编译。本探针守住精简结果，同时确认补上的 Android
+逆向、构建、SDK、Python 与汉化工具都进入 catalog、配方和 Linux 脚本执行链路。
 """
-import io
 import json
 import os
 import re
 import sys
+from collections import Counter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 EXT = os.path.join(ROOT, "app", "src", "main", "assets", "extensions")
 DRAW = os.path.join(ROOT, "app", "src", "main", "res", "drawable")
-BRIDGE = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
-                      "engine", "LinuxExtensionBridge.kt")
-MGR = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
-                   "engine", "ExtensionManager.kt")
-ACT = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
-                   "ExtensionStoreActivity.kt")
+RECIPES = os.path.join(ROOT, "app", "src", "main", "assets", "linux", "ubuntu-recipes.json")
+BRIDGE = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile", "engine", "LinuxExtensionBridge.kt")
+MGR = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile", "engine", "ExtensionManager.kt")
+ACT = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile", "ExtensionStoreActivity.kt")
 
-# 本批新增的 10 条
-CLI_IDS = ["cli-tools", "shell-prompt", "uv", "pip-packaging"]
-MEDIA_IDS = ["media-tools"]
-NET_IDS = ["net-tunnel", "net-cloudflared", "vpn-client", "net-capture", "net-bench"]
-NEW_IDS = CLI_IDS + MEDIA_IDS + NET_IDS
-
-# 真的需要 root 才能发挥作用的条目（要开 /dev/net/tun 或改路由表）
-# 依据：模拟器实测 app uid 打开 /dev/net/tun → Permission denied；
-#      `su 0` 下 → TUN_OK；且 `su 0 ip link add wgtest type wireguard` → WG_OK，
-#      内核 CONFIG_TUN=y / CONFIG_WIREGUARD=y 都是内建。
-TRUE_ROOT_ONLY = {"net-tunnel", "vpn-client", "net-capture"}
-# 不需要 root 的：纯用户态，不碰虚拟网卡
-FALSE_ROOT_ONLY = {"net-cloudflared", "net-bench", "cli-tools", "shell-prompt",
-                   "uv", "pip-packaging", "media-tools"}
+REMOVED_IDS = [
+    "zig", "bun", "sqlite", "ffmpeg", "imagemagick", "openssh", "android-tools",
+    "vim", "llama-cpp", "media-tools", "net-tools", "cross-arm-none-eabi",
+    "cross-aarch64-elf", "shell-prompt", "net-tunnel", "net-cloudflared",
+    "vpn-client", "net-capture", "net-bench",
+]
+NEW_IDS = [
+    "r8", "android-platform-34", "android-platform-35", "android-platform-36",
+    "android-ndk", "qemu-amd64", "jadx", "dex2jar", "cfr", "vineflower",
+    "bundletool", "apkeditor", "android-python", "lief", "android-l10n",
+]
+SCRIPT_IDS = [
+    "r8", "android-platform-34", "android-platform-35", "android-platform-36",
+    "android-ndk", "qemu-amd64", "jadx", "dex2jar", "cfr", "vineflower",
+    "bundletool", "apkeditor", "lief", "uv", "cli-tools",
+]
 
 fails = []
-checks = [0]
+checks = 0
 
 
 def ok(name, cond, hint=""):
-    checks[0] += 1
+    global checks
+    checks += 1
     if cond:
         print("  [OK]   %s" % name)
     else:
-        print("  [FAIL] %s  -> %s" % (name, hint))
+        print("  [FAIL] %s -> %s" % (name, hint))
         fails.append(name)
 
 
 def read(p):
-    return io.open(p, encoding="utf-8").read()
+    with open(p, encoding="utf-8") as f:
+        return f.read()
 
 
 cat = json.loads(read(os.path.join(EXT, "catalog.json")))
 cat_zh = json.loads(read(os.path.join(EXT, "catalog.zh-rCN.json")))
+recipes = {r["id"]: r for r in json.loads(read(RECIPES))["recipes"]}
 items = {i["id"]: i for i in cat["items"]}
 items_zh = {i["id"]: i for i in cat_zh["items"]}
-src_mgr = read(MGR)
-src_act = read(ACT)
-src_bridge = read(BRIDGE)
+ids = [i["id"] for i in cat["items"]]
 
-print("\n[A] 新条目都已录入，中英结构一致")
+print("\n[A] 精简后的条目集")
+ok("catalog 数量已从 60 减到 56", len(ids) == 56, str(len(ids)))
+for rid in REMOVED_IDS:
+    ok("已移除无关/失效条目 %s" % rid, rid not in items)
 for eid in NEW_IDS:
-    ok("catalog has '%s'" % eid, eid in items)
-    ok("zh catalog has '%s'" % eid, eid in items_zh)
-    if eid in items:
-        it = items[eid]
-        ok("'%s' packages non-empty" % eid, bool(it.get("packages")))
-        ok("'%s' bins non-empty" % eid, bool(it.get("bins")))
-ok("中英条目数一致", len(cat["items"]) == len(cat_zh["items"]),
-   "%d vs %d" % (len(cat["items"]), len(cat_zh["items"])))
-ok("中英 id 顺序一致",
-   [i["id"] for i in cat["items"]] == [i["id"] for i in cat_zh["items"]])
+    ok("已补充条目 %s" % eid, eid in items and eid in items_zh)
+for eid in ("cli-tools", "uv", "pip-packaging"):
+    ok("保留 CLI 条目 %s" % eid, eid in items)
+ok("中英条目数与顺序一致", [i["id"] for i in cat["items"]] == [i["id"] for i in cat_zh["items"]])
 ok("中英 packages 逐条一致",
    all(a["packages"] == b["packages"] for a, b in zip(cat["items"], cat_zh["items"])))
 ok("中英 linuxOnly 逐条一致",
    all(a.get("linuxOnly") == b.get("linuxOnly") for a, b in zip(cat["items"], cat_zh["items"])))
-ok("中英 rootOnly 逐条一致",
-   all(a.get("rootOnly") == b.get("rootOnly") for a, b in zip(cat["items"], cat_zh["items"])))
-
-print("\n[A0] 同一分类在 catalog 里必须连续（否则 UI 重复插小节标题）")
-# 为什么必须守这条：`buildList()`（ExtensionStoreActivity.kt:209-215）只在
-# `ext.category != lastCategory` 时插一个 sectionHeader —— 它假定同分类的条目
-# **相邻**。catalog 里一旦把一个分类拆成好几段（历史遗留：Build & tooling 原本
-# 就分成 clang…cmake 与 make…headers-c 两段，再加 nasm 变三段），屏幕上就会出现
-# 好几个同名小节，读起来像不同分类。我加 media-tools 时又给 System & media 在
-# 文件末尾添了第二段，正是用户抱怨过的那种「割裂」。
+ok("分类只剩 5 类且顺序连续",
+   [k for k, _ in Counter(i.get("categoryKey") for i in cat["items"]).items()] ==
+   ["lang", "build", "debug", "reverse", "cli"],
+   str(Counter(i.get("categoryKey") for i in cat["items"])))
 for label, doc in (("en", cat), ("zh", cat_zh)):
     seen, prev, dup = set(), None, []
     for it in doc["items"]:
@@ -107,177 +88,88 @@ for label, doc in (("en", cat), ("zh", cat_zh)):
                 dup.append(k)
             seen.add(k)
             prev = k
-    ok("%s catalog 每个 categoryKey 只出现一段" % label, not dup,
-       "重复出现: %s" % dup)
+    ok("%s 每个分类只出现一段" % label, not dup, str(dup))
 
-print("\n[A1] categoryKey 与显示名一一对应且中英不同")
-by_key_en, by_key_zh = {}, {}
-for it in cat["items"]:
-    by_key_en.setdefault(it.get("categoryKey", ""), set()).add(it["category"])
-for it in cat_zh["items"]:
-    by_key_zh.setdefault(it.get("categoryKey", ""), set()).add(it["category"])
-for key in sorted(set(by_key_en) | set(by_key_zh)):
-    if not key:
-        continue
-    en, zh = by_key_en.get(key, set()), by_key_zh.get(key, set())
-    ok("categoryKey '%s' 只有一个英文名" % key, len(en) == 1, str(en))
-    ok("categoryKey '%s' 只有一个中文名" % key, len(zh) == 1, str(zh))
-    if len(en) == 1 and len(zh) == 1:
-        ok("categoryKey '%s' 中英显示名不同" % key,
-           list(en)[0] != list(zh)[0], "%r == %r" % (list(en)[0], list(zh)[0]))
+print("\n[B] 新条目内容")
+NEW_REQUIRED = {
+    "r8": ["d8", "r8", "retrace"],
+    "jadx": ["jadx"],
+    "dex2jar": ["d2j-dex2jar"],
+    "cfr": ["cfr"],
+    "vineflower": ["vineflower"],
+    "bundletool": ["bundletool"],
+    "apkeditor": ["apkeditor"],
+    "android-ndk": ["ndk-build"],
+    "android-python": ["python3", "androguard"],
+}
+for eid, bins in NEW_REQUIRED.items():
+    it = items.get(eid, {})
+    ok("%s 声明了工具二进制" % eid, all(b in it.get("bins", []) for b in bins), str(it.get("bins")))
+for eid in ("r8", "android-platform-34", "android-platform-35", "android-platform-36",
+            "android-ndk", "qemu-amd64", "jadx", "dex2jar", "cfr", "vineflower",
+            "bundletool", "apkeditor", "android-python", "lief", "android-l10n"):
+    ok("%s 标为 linuxOnly" % eid, items.get(eid, {}).get("linuxOnly") is True)
+ok("uv 保留 Termux 原生能力", items.get("uv", {}).get("linuxOnly") in (None, False))
 
-print("\n[B] rootOnly 的语义边界")
-for eid in sorted(TRUE_ROOT_ONLY):
-    ok("'%s' 标了 rootOnly（要开 tun / 改路由）" % eid,
-       bool(items.get(eid, {}).get("rootOnly")), str(items.get(eid, {}).get("rootOnly")))
-for eid in sorted(FALSE_ROOT_ONLY):
-    ok("'%s' 没标 rootOnly（纯用户态，不碰 tun）" % eid,
-       not items.get(eid, {}).get("rootOnly"),
-       "rootOnly=%r" % items.get(eid, {}).get("rootOnly"))
-ok("rootOnly 不等于 linuxOnly（cloudflared 只在 Termux 有，但不需 root）",
-   items.get("net-cloudflared", {}).get("linuxOnly") in (None, False)
-   and not items.get("net-cloudflared", {}).get("rootOnly"))
-ok("linuxOnly 的组网条目确实是 Termux 缺包的那几个",
-   all(items.get(e, {}).get("linuxOnly") for e in ("vpn-client", "net-capture")))
-ok("net-tunnel 不标 linuxOnly（两边仓库都有 wireguard-tools/n2n/frp）",
-   not items.get("net-tunnel", {}).get("linuxOnly"))
+print("\n[C] 配方与脚本执行")
+for rid in NEW_IDS:
+    ok("%s 有 Ubuntu 配方" % rid, rid in recipes)
+for rid in SCRIPT_IDS:
+    r = recipes.get(rid, {})
+    ok("%s 使用 dsh-script 虚拟包" % rid,
+       any(p.startswith("dsh-script:") for p in r.get("packages", [])), str(r.get("packages")))
+    ok("%s 有 requires/install/verify/remove" % rid,
+       bool(r.get("install")) and bool(r.get("verify")) and bool(r.get("remove")),
+       "install=%s verify=%s remove=%s" % (bool(r.get("install")), bool(r.get("verify")), bool(r.get("remove"))))
+ok("cli-tools 通过 requires 安装 fd-find/bat 并提供包装",
+   "fd-find" in recipes.get("cli-tools", {}).get("requires", [])
+   and any("ln -sf /usr/bin/fdfind" in c for c in recipes.get("cli-tools", {}).get("install", []))
+   and any("ln -sf /usr/bin/batcat" in c for c in recipes.get("cli-tools", {}).get("install", [])))
+ok("pip-packaging 仍映射 Ubuntu 包", "python3-poetry" in recipes.get("pip-packaging", {}).get("packages", []))
+ok("android-l10n 包含翻译工具链",
+   {"translate-toolkit", "python3-polib", "python3-babel", "gettext", "libxml2-utils"}.issubset(
+       set(recipes.get("android-l10n", {}).get("packages", []))))
+ok("apk-reverse 包含 smali + Procyon",
+   {"libsmali-java", "procyon-decompiler"}.issubset(
+       set(recipes.get("apk-reverse", {}).get("packages", []))))
+ok("android-buildtools 已去掉 partial aapt2/d8 提示",
+   recipes.get("android-buildtools", {}).get("partial") in (None, [])
+   and "aapt2" in recipes.get("android-buildtools", {}).get("bins", []))
+ok("只存在于脚本配方的包不混入 apt 索引检查",
+   all(not p.startswith("dsh-script:")
+       for r in recipes.values()
+       for p in r.get("requires", [])))
+src_bridge = read(BRIDGE)
+ok("bridge 支持脚本虚拟包", "SCRIPT_PREFIX" in src_bridge and "isScriptPackage" in src_bridge)
+ok("bridge 批量安装入口", "fun installPackages(" in src_bridge)
+ok("bridge 写入脚本安装标记", "var/lib/dsh-ext/" in src_bridge and "markScriptInstalled" in src_bridge)
+ok("LinuxPackageManager 快照合并脚本标记", "dsh-ext" in read(os.path.join(
+    ROOT, "app", "src", "main", "java", "app", "dsh", "mobile", "engine", "LinuxPackageManager.kt")))
+ok("UI 批量安装/修复改走 bridge", read(ACT).count("LinuxExtensionBridge.installPackages(") >= 2)
 
-print("\n[C] rootOnly 在数据层与 UI 层都真的接线")
-ok("Extension 数据类有 rootOnly 字段",
-   re.search(r"val\s+rootOnly\s*:\s*Boolean\s*=\s*false", src_mgr) is not None)
-ok("catalog 解析读了 rootOnly",
-   'o.optBoolean("rootOnly", false)' in src_mgr)
-# 状态行：必须真的把「需要 Root」插进 buildString 里
-ok("状态行追加「需要 Root」标记",
-   re.search(r"if\s*\(\s*needsRoot\s*\)\s*\{[\s\S]{0,200}?"
-             r"getString\(R\.string\.ext_state_needs_root\)", src_act) is not None)
-ok("needsRoot 由 rootOnly 与 rootAvailable 共同决定",
-   re.search(r"needsRoot\s*=\s*ext\.rootOnly\s*&&\s*!\s*rootAvailable", src_act) is not None)
-# 安装前提示：不拦死（允许装），但要说清楚
-ok("安装前对 rootOnly 弹说明（保留安装按钮）",
-   re.search(r"if\s*\(\s*ext\.rootOnly\s*&&\s*!\s*rootAvailable\)\s*\{[\s\S]{0,600}?"
-             r"R\.string\.ext_state_needs_root_hint[\s\S]{0,400}?"
-             r"doLinuxInstall", src_act) is not None)
-ok("root 探测用轻量线索（不每次渲染都跑 su）",
-   "Privilege.rootAvailableMinimal()" in src_act)
-ok("rootAvailable 是 lazy（避免重复探测）",
-   re.search(r"private\s+val\s+rootAvailable\s*:\s*Boolean\s+by\s+lazy", src_act) is not None)
-
-print("\n[D] 新条目图标齐全")
+print("\n[D] 图标资源")
+def drawable_exists(res):
+    return any(os.path.isfile(os.path.join(DRAW, res + ext))
+               for ext in (".xml", ".png", ".webp", ".jpg"))
 for eid in NEW_IDS:
-    it = items.get(eid)
-    if not it:
-        continue
-    r = it.get("iconRes", "")
-    ok("'%s' iconRes 非空" % eid, bool(r))
-    ok("'%s' 图标文件存在" % eid,
-       os.path.exists(os.path.join(DRAW, r + ".xml")) or
-       os.path.exists(os.path.join(DRAW, r + ".png")), r)
-# 图标不能重复（每条一个独立文件，避免复制粘贴后忘了改）
-icons = [items[e]["iconRes"] for e in NEW_IDS if e in items and items[e].get("iconRes")]
-ok("10 个新条目用 10 个不同图标", len(icons) == len(set(icons)), str(icons))
+    it = items.get(eid, {})
+    res = it.get("iconRes", "")
+    ok("%s 图标 %s 存在" % (eid, res), bool(res) and drawable_exists(res))
+wrong = sorted({i.get("iconRes") for i in cat["items"] if i.get("iconRes")
+                and not drawable_exists(i.get("iconRes"))})
+ok("所有 catalog 图标可解析", not wrong, str(wrong))
 
-print("\n[E] 分类字符串与配色接线")
-STRINGS = {loc: os.path.join(ROOT, "app", "src", "main", "res", loc, "strings.xml")
-           for loc in ("values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th")}
-for loc, p in STRINGS.items():
+print("\n[E] UI 兼容旧分类与无 root 提示")
+for loc in ("values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th"):
+    p = os.path.join(ROOT, "app", "src", "main", "res", loc, "strings.xml")
     s = read(p)
-    for key in ("ext_cat_cli", "ext_cat_network", "ext_state_needs_root",
-                "ext_state_needs_root_hint"):
+    for key in ("ext_cat_cli", "ext_cat_network", "ext_state_needs_root", "ext_state_needs_root_hint"):
         ok("%s 有 %s" % (loc, key), 'name="%s"' % key in s)
-ok("categoryColor 有 cli 分支", re.search(r'"cli"\s*->\s*getColor\(R\.color\.cli\)', src_act) is not None)
-ok("categoryColor 有 net 分支", re.search(r'"net"\s*->\s*getColor\(R\.color\.net\)', src_act) is not None)
-ok("legacyCategoryKey 认识 Terminal tools",
-   re.search(r'"Terminal tools"[^\n]*->\s*"cli"', src_act) is not None)
-ok("legacyCategoryKey 认识 Networking",
-   re.search(r'"Networking"[^\n]*->\s*"net"', src_act) is not None)
-for loc, palette in (("values", "colors.xml"), ("values-night", "colors.xml")):
-    p = os.path.join(ROOT, "app", "src", "main", "res", loc, palette)
-    s = read(p)
-    ok("%s 定义 color/cli" % loc, 'name="cli"' in s)
-    ok("%s 定义 color/net" % loc, 'name="net"' in s)
-
-print("\n[F] 包名在真实仓库索引里成立")
-# Alpine：每个新条目的**非映射**包名必须在 v3.22 索引里真实存在。
-# 这里只查「映射表里没改名的」那些（改过名的另有映射断言）。
-# 事实表与 _test_rev_extensions.py 用同一份（app/src/main/assets/linux/apkindex-names.txt，
-# 每行 `<name>-<version>...`），不另建第二份 —— 两份索引会各自腐烂。
-APKIDX = os.path.join(ROOT, "app", "src", "main", "assets", "linux", "apkindex-names.txt")
-if os.path.isfile(APKIDX):
-    have = set()
-    for line in io.open(APKIDX, encoding="utf-8", errors="replace"):
-        m = re.match(r"^([a-zA-Z0-9_.+-]+)-[0-9]", line.strip())
-        if m:
-            have.add(m.group(1))
-    ok("Alpine 索引事实表已加载", len(have) > 5000, "%d 个包名" % len(have))
-    for eid in NEW_IDS:
-        it = items.get(eid)
-        if not it:
-            continue
-        # Alpine 侧只对 linuxOnly 条目核（其余条目的 Termux 包名与 Alpine 名不同源）
-        if not it.get("linuxOnly"):
-            continue
-        apk_pkgs = [p for p in it["packages"]]
-        # vpn-client / net-capture 的包名在 Alpine 与 Termux 同名
-        missing = [p for p in apk_pkgs if p not in have]
-        ok("'%s' 的包名都在 Alpine 索引里" % eid, not missing, str(missing))
-else:
-    print("  [SKIP] 缺 Alpine 索引事实表，跳过 F 组的索引核对")
-
-# Ubuntu 配方表（不再维护 Termux→Alpine/Ubuntu 映射表）
-RECIPES = os.path.join(ROOT, "app", "src", "main", "assets", "linux", "ubuntu-recipes.json")
-rdata = json.load(open(RECIPES, encoding="utf-8")) if os.path.isfile(RECIPES) else {}
-recipes = {r.get("id"): r for r in rdata.get("recipes", [])}
-def recipe_pkgs(eid):
-    return list(recipes.get(eid, {}).get("packages", []))
-ok("Ubuntu recipes loaded", len(recipes) >= 50, "%d recipes" % len(recipes))
-ok("media-tools 配方含 yt-dlp", "yt-dlp" in recipe_pkgs("media-tools"), str(recipe_pkgs("media-tools")))
-ok("cli-tools 配方含 fd-find", "fd-find" in recipe_pkgs("cli-tools"), str(recipe_pkgs("cli-tools")))
-ok("pip-packaging 配方含 python3-poetry", "python3-poetry" in recipe_pkgs("pip-packaging"), str(recipe_pkgs("pip-packaging")))
-ok("bridge reads recipes, no Alpine maps", "ubuntu-recipes.json" in src_bridge and "ALPINE_NAMES" not in src_bridge and "UBUNTU_NAMES" not in src_bridge)
-
-print("\n[G] bins 声明与 .deb 实际内容一致")
-BINS = os.path.join(ROOT, "scripts", "probes", "_data_termux_pkg_bins.txt")
-provided = {}
-if os.path.isfile(BINS):
-    for line in io.open(BINS, encoding="utf-8"):
-        if line.startswith("#") or not line.strip():
-            continue
-        parts = line.rstrip("\n").split("\t")
-        provided[parts[0]] = [b for b in (parts[1] if len(parts) > 1 else "").split(",") if b]
-    ok("bins 事实表已加载", len(provided) >= 40, "%d 个包" % len(provided))
-    for eid in NEW_IDS:
-        it = items.get(eid)
-        if not it:
-            continue
-        if it.get("linuxOnly"):
-            print("  [SKIP] '%s' 是 linuxOnly（Alpine 包名，不在 Termux 事实表里）" % eid)
-            continue
-        pool = set()
-        for pkg in it["packages"]:
-            pool |= set(provided.get(pkg, []))
-        declared = set(it["bins"])
-        unknown = sorted(declared - pool)
-        ok("'%s' 声明的 bins 都由其包真实提供" % eid, not unknown,
-           "多声明了: %s；池里有: %s" % (unknown, sorted(pool)[:8]))
-else:
-    print("  [SKIP] 缺 bins 事实表")
-
-print("\n[H] 反例守卫（探针自身不能退化）")
-ok("NEW_IDS 全在 catalog 里", all(e in items for e in NEW_IDS))
-actual_cli = sorted(i["id"] for i in cat["items"] if i.get("categoryKey") == "cli")
-ok("CLI_IDS 与实际 cli 条目一致", actual_cli == sorted(CLI_IDS), str(actual_cli))
-actual_net = sorted(i["id"] for i in cat["items"] if i.get("categoryKey") == "net")
-ok("NET_IDS 与实际 net 条目一致", actual_net == sorted(NET_IDS), str(actual_net))
-actual_root = sorted(i["id"] for i in cat["items"] if i.get("rootOnly"))
-ok("TRUE_ROOT_ONLY 与实际 rootOnly 条目一致",
-   actual_root == sorted(TRUE_ROOT_ONLY), str(actual_root))
-ok("catalog 规模已超过 47 条（本批之前的数量）", len(cat["items"]) > 47,
-   "now %d" % len(cat["items"]))
-ok("01 配方文件与读取接线都在",
-   os.path.isfile(RECIPES) and "ubuntu-recipes.json" in src_bridge)
+src_act = read(ACT)
+ok("UI 仍认识旧媒体/组网分类键", '"media"' in src_act and '"net"' in src_act)
+ok("rootOnly 字段仍保留", 'val rootOnly: Boolean = false' in read(MGR))
 
 print("\n" + "-" * 68)
-print("checks=%d failed=%d" % (checks[0], len(fails)))
+print("checks=%d failed=%d" % (checks, len(fails)))
 print("RESULT: %s" % ("PASSED" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)

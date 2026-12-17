@@ -6,7 +6,9 @@
       "id": "python",
       "packages": [
         "python3",
-        "python3-pip"
+        "python3-pip",
+        "python3-venv",
+        "python3-dev"
       ],
       "versions": [],
       "bins": [
@@ -15,14 +17,16 @@
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install python3 python3-pip",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install python3 python3-pip python3-venv python3-dev",
         "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
         "/bin/sh /etc/dsh-glibc-quirks.sh",
         "/usr/bin/dpkg --force-not-root --configure -a"
       ],
       "verify": [
         "dpkg-query -W -f='${Status}' python3 | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' python3-pip | grep -q 'install ok installed'"
+        "dpkg-query -W -f='${Status}' python3-pip | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-venv | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-dev | grep -q 'install ok installed'"
       ]
     },
     {
@@ -343,31 +347,6 @@
       ]
     },
     {
-      "id": "zig",
-      "packages": [],
-      "versions": [],
-      "bins": [
-        "zig"
-      ],
-      "partial": [
-        "zig"
-      ],
-      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
-    },
-    {
-      "id": "bun",
-      "packages": [],
-      "versions": [],
-      "bins": [
-        "bun",
-        "bunx"
-      ],
-      "partial": [
-        "bun"
-      ],
-      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
-    },
-    {
       "id": "mono",
       "packages": [
         "mono-complete"
@@ -581,12 +560,7 @@
         "aapt2",
         "apksigner",
         "gradle",
-        "d8",
         "zipalign"
-      ],
-      "partial": [
-        "aapt2",
-        "d8"
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
@@ -672,7 +646,8 @@
       "packages": [
         "autoconf",
         "automake",
-        "libtool"
+        "libtool",
+        "libtool-bin"
       ],
       "versions": [],
       "bins": [
@@ -684,7 +659,7 @@
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install autoconf automake libtool",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install autoconf automake libtool libtool-bin",
         "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
         "/bin/sh /etc/dsh-glibc-quirks.sh",
         "/usr/bin/dpkg --force-not-root --configure -a"
@@ -692,7 +667,8 @@
       "verify": [
         "dpkg-query -W -f='${Status}' autoconf | grep -q 'install ok installed'",
         "dpkg-query -W -f='${Status}' automake | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' libtool | grep -q 'install ok installed'"
+        "dpkg-query -W -f='${Status}' libtool | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libtool-bin | grep -q 'install ok installed'"
       ]
     },
     {
@@ -718,20 +694,23 @@
     {
       "id": "meson",
       "packages": [
+        "meson",
         "ninja-build"
       ],
       "versions": [],
       "bins": [
+        "meson",
         "ninja"
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ninja-build",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install meson ninja-build",
         "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
         "/bin/sh /etc/dsh-glibc-quirks.sh",
         "/usr/bin/dpkg --force-not-root --configure -a"
       ],
       "verify": [
+        "dpkg-query -W -f='${Status}' meson | grep -q 'install ok installed'",
         "dpkg-query -W -f='${Status}' ninja-build | grep -q 'install ok installed'"
       ]
     },
@@ -784,7 +763,16 @@
         "openssl",
         "zlib1g",
         "zlib1g-dev",
-        "libc6-dev"
+        "libc6-dev",
+        "libssl-dev",
+        "libffi-dev",
+        "libxml2-dev",
+        "libxslt1-dev",
+        "libbz2-dev",
+        "liblzma-dev",
+        "libsqlite3-dev",
+        "libreadline-dev",
+        "python3-dev"
       ],
       "versions": [],
       "bins": [
@@ -792,7 +780,7 @@
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openssl zlib1g zlib1g-dev libc6-dev",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openssl zlib1g zlib1g-dev libc6-dev libssl-dev libffi-dev libxml2-dev libxslt1-dev libbz2-dev liblzma-dev libsqlite3-dev libreadline-dev python3-dev",
         "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
         "/bin/sh /etc/dsh-glibc-quirks.sh",
         "/usr/bin/dpkg --force-not-root --configure -a"
@@ -801,7 +789,16 @@
         "dpkg-query -W -f='${Status}' openssl | grep -q 'install ok installed'",
         "dpkg-query -W -f='${Status}' zlib1g | grep -q 'install ok installed'",
         "dpkg-query -W -f='${Status}' zlib1g-dev | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' libc6-dev | grep -q 'install ok installed'"
+        "dpkg-query -W -f='${Status}' libc6-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libssl-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libffi-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libxml2-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libxslt1-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libbz2-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' liblzma-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libsqlite3-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libreadline-dev | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-dev | grep -q 'install ok installed'"
       ]
     },
     {
@@ -825,175 +822,181 @@
       ]
     },
     {
-      "id": "sqlite",
+      "id": "r8",
       "packages": [
-        "sqlite3"
+        "dsh-script:r8"
       ],
+      "requires": [
+        "curl",
+        "openjdk-17-jdk-headless"
+      ],
+      "version": "9.6.3",
       "versions": [],
       "bins": [
-        "sqlite3"
+        "d8",
+        "r8",
+        "retrace"
       ],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install sqlite3",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "rm -rf /opt/r8 && mkdir -p /opt/r8",
+        "curl -fL --retry 3 --connect-timeout 20 -o /opt/r8/r8.jar https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -cp /opt/r8/r8.jar com.android.tools.r8.D8 \"$@\"' > /usr/local/bin/d8",
+        "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -cp /opt/r8/r8.jar com.android.tools.r8.R8 \"$@\"' > /usr/local/bin/r8",
+        "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -cp /opt/r8/r8.jar com.android.tools.r8.retrace.Retrace \"$@\"' > /usr/local/bin/retrace",
+        "chmod 755 /usr/local/bin/d8 /usr/local/bin/r8 /usr/local/bin/retrace"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' sqlite3 | grep -q 'install ok installed'"
+        "test -s /opt/r8/r8.jar",
+        "command -v d8",
+        "command -v r8",
+        "command -v retrace"
+      ],
+      "remove": [
+        "rm -rf /opt/r8 /usr/local/bin/d8 /usr/local/bin/r8 /usr/local/bin/retrace"
       ]
     },
     {
-      "id": "ffmpeg",
+      "id": "android-platform-34",
       "packages": [
-        "ffmpeg"
+        "dsh-script:android-platform-34"
       ],
+      "requires": [
+        "curl",
+        "unzip",
+        "ca-certificates"
+      ],
+      "version": "34",
       "versions": [],
-      "bins": [
-        "ffmpeg",
-        "ffprobe"
-      ],
+      "bins": [],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ffmpeg",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "rm -rf /tmp/dsh-ext-platform-34 /opt/android-sdk/platforms/android-34",
+        "mkdir -p /tmp/dsh-ext-platform-34 /opt/android-sdk/platforms",
+        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-34/platform.zip https://dl.google.com/android/repository/platform-34-ext7_r03.zip",
+        "unzip -q /tmp/dsh-ext-platform-34/platform.zip -d /opt/android-sdk/platforms",
+        "rm -rf /tmp/dsh-ext-platform-34",
+        "test -f /opt/android-sdk/platforms/android-34/android.jar"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' ffmpeg | grep -q 'install ok installed'"
+        "test -f /opt/android-sdk/platforms/android-34/android.jar"
+      ],
+      "remove": [
+        "rm -rf /opt/android-sdk/platforms/android-34"
       ]
     },
     {
-      "id": "imagemagick",
+      "id": "android-platform-35",
       "packages": [
-        "imagemagick"
+        "dsh-script:android-platform-35"
       ],
+      "requires": [
+        "curl",
+        "unzip",
+        "ca-certificates"
+      ],
+      "version": "35",
       "versions": [],
-      "bins": [
-        "magick",
-        "convert"
-      ],
+      "bins": [],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install imagemagick",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "rm -rf /tmp/dsh-ext-platform-35 /opt/android-sdk/platforms/android-35",
+        "mkdir -p /tmp/dsh-ext-platform-35 /opt/android-sdk/platforms",
+        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-35/platform.zip https://dl.google.com/android/repository/platform-35_r02.zip",
+        "unzip -q /tmp/dsh-ext-platform-35/platform.zip -d /opt/android-sdk/platforms",
+        "rm -rf /tmp/dsh-ext-platform-35",
+        "test -f /opt/android-sdk/platforms/android-35/android.jar"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' imagemagick | grep -q 'install ok installed'"
+        "test -f /opt/android-sdk/platforms/android-35/android.jar"
+      ],
+      "remove": [
+        "rm -rf /opt/android-sdk/platforms/android-35"
       ]
     },
     {
-      "id": "openssh",
+      "id": "android-platform-36",
       "packages": [
-        "openssh-client"
+        "dsh-script:android-platform-36"
       ],
+      "requires": [
+        "curl",
+        "unzip",
+        "ca-certificates"
+      ],
+      "version": "36",
       "versions": [],
-      "bins": [
-        "ssh",
-        "scp"
-      ],
+      "bins": [],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install openssh-client",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "rm -rf /tmp/dsh-ext-platform-36 /opt/android-sdk/platforms/android-36",
+        "mkdir -p /tmp/dsh-ext-platform-36 /opt/android-sdk/platforms",
+        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-platform-36/platform.zip https://dl.google.com/android/repository/platform-36_r02.zip",
+        "unzip -q /tmp/dsh-ext-platform-36/platform.zip -d /opt/android-sdk/platforms",
+        "rm -rf /tmp/dsh-ext-platform-36",
+        "test -f /opt/android-sdk/platforms/android-36/android.jar"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' openssh-client | grep -q 'install ok installed'"
+        "test -f /opt/android-sdk/platforms/android-36/android.jar"
+      ],
+      "remove": [
+        "rm -rf /opt/android-sdk/platforms/android-36"
       ]
     },
     {
-      "id": "android-tools",
+      "id": "android-ndk",
       "packages": [
-        "adb",
-        "fastboot"
+        "dsh-script:android-ndk"
       ],
+      "requires": [
+        "curl",
+        "unzip",
+        "ca-certificates",
+        "make"
+      ],
+      "version": "31.0.16996043-beta1",
       "versions": [],
       "bins": [
-        "adb",
-        "fastboot"
+        "ndk-build"
       ],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install adb fastboot",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "rm -rf /tmp/dsh-ext-ndk && mkdir -p /tmp/dsh-ext-ndk /opt/android-sdk/ndk",
+        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-ndk/ndk.zip https://dl.google.com/android/repository/android-ndk-r31-beta1-linux-arm64.zip",
+        "unzip -q /tmp/dsh-ext-ndk/ndk.zip -d /tmp/dsh-ext-ndk",
+        "rm -rf /opt/android-sdk/ndk/31.0.16996043 && mv /tmp/dsh-ext-ndk/android-ndk-r31-beta1 /opt/android-sdk/ndk/31.0.16996043",
+        "ln -sfn 31.0.16996043 /opt/android-sdk/ndk/current",
+        "rm -rf /tmp/dsh-ext-ndk",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'export ANDROID_NDK_HOME=/opt/android-sdk/ndk/current' 'export GNUMAKE=/usr/bin/make' 'exec \"$ANDROID_NDK_HOME/ndk-build\" \"$@\"' > /usr/local/bin/ndk-build",
+        "chmod 755 /usr/local/bin/ndk-build"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' adb | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' fastboot | grep -q 'install ok installed'"
+        "command -v ndk-build",
+        "test -x /opt/android-sdk/ndk/current/toolchains/llvm/prebuilt/linux-arm64/bin/clang"
+      ],
+      "remove": [
+        "rm -rf /opt/android-sdk/ndk/31.0.16996043 /opt/android-sdk/ndk/current /usr/local/bin/ndk-build"
       ]
     },
     {
-      "id": "vim",
+      "id": "qemu-amd64",
       "packages": [
-        "vim"
+        "dsh-script:qemu-amd64"
       ],
+      "requires": [],
+      "version": "installed",
       "versions": [],
       "bins": [
-        "vim"
+        "amd64"
       ],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install vim",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "builtin:qemu-amd64"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' vim | grep -q 'install ok installed'"
-      ]
-    },
-    {
-      "id": "llama-cpp",
-      "packages": [],
-      "versions": [],
-      "bins": [
-        "llama-server",
-        "llama-cli",
-        "llama-embedding"
+        "test -x /usr/local/bin/amd64",
+        "test -x /usr/local/bin/amd64-uname",
+        "/usr/local/bin/amd64-uname -m | grep -q x86_64"
       ],
-      "partial": [
-        "llama-cpp"
-      ],
-      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
-    },
-    {
-      "id": "media-tools",
-      "packages": [
-        "mpv",
-        "sox",
-        "yt-dlp",
-        "ffmpegthumbnailer",
-        "mediainfo"
-      ],
-      "versions": [],
-      "bins": [
-        "mpv",
-        "sox",
-        "yt-dlp",
-        "ffmpegthumbnailer",
-        "mediainfo"
-      ],
-      "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install mpv sox yt-dlp ffmpegthumbnailer mediainfo",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
-      ],
-      "verify": [
-        "dpkg-query -W -f='${Status}' mpv | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' sox | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' yt-dlp | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' ffmpegthumbnailer | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' mediainfo | grep -q 'install ok installed'"
+      "remove": [
+        "rm -f /usr/local/bin/amd64 /usr/local/bin/amd64-uname",
+        "rm -rf /opt/dsh-amd64"
       ]
     },
     {
@@ -1276,109 +1279,285 @@
       ]
     },
     {
-      "id": "net-tools",
-      "packages": [
-        "nmap",
-        "socat",
-        "netcat-openbsd"
-      ],
-      "versions": [],
-      "bins": [
-        "nmap",
-        "socat",
-        "netcat-openbsd"
-      ],
-      "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install nmap socat netcat-openbsd",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
-      ],
-      "verify": [
-        "dpkg-query -W -f='${Status}' nmap | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' socat | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' netcat-openbsd | grep -q 'install ok installed'"
-      ]
-    },
-    {
       "id": "apk-reverse",
       "packages": [
         "apktool",
-        "openjdk-21-jdk"
+        "openjdk-21-jdk",
+        "libsmali-java",
+        "procyon-decompiler"
       ],
       "versions": [],
       "bins": [
         "apktool",
-        "jadx",
-        "d2j-dex2jar"
-      ],
-      "partial": [
-        "jadx",
-        "dex2jar"
+        "smali",
+        "baksmali",
+        "procyon"
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install apktool openjdk-21-jdk",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install apktool openjdk-21-jdk libsmali-java procyon-decompiler",
         "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
         "/bin/sh /etc/dsh-glibc-quirks.sh",
         "/usr/bin/dpkg --force-not-root --configure -a"
       ],
       "verify": [
         "dpkg-query -W -f='${Status}' apktool | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' openjdk-21-jdk | grep -q 'install ok installed'"
+        "dpkg-query -W -f='${Status}' openjdk-21-jdk | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libsmali-java | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' procyon-decompiler | grep -q 'install ok installed'"
       ]
     },
     {
-      "id": "cross-arm-none-eabi",
+      "id": "jadx",
       "packages": [
-        "gcc-arm-none-eabi",
-        "openocd"
+        "dsh-script:jadx"
+      ],
+      "requires": [
+        "curl",
+        "unzip",
+        "openjdk-17-jdk-headless"
+      ],
+      "version": "1.5.7",
+      "versions": [],
+      "bins": [
+        "jadx"
+      ],
+      "install": [
+        "rm -rf /tmp/dsh-ext-jadx /opt/jadx && mkdir -p /tmp/dsh-ext-jadx /opt/jadx",
+        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-jadx/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip",
+        "unzip -q /tmp/dsh-ext-jadx/jadx.zip -d /opt/jadx",
+        "rm -rf /tmp/dsh-ext-jadx",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'exec /opt/jadx/bin/jadx \"$@\"' > /usr/local/bin/jadx",
+        "chmod 755 /usr/local/bin/jadx"
+      ],
+      "verify": [
+        "command -v jadx",
+        "/usr/local/bin/jadx --version"
+      ],
+      "remove": [
+        "rm -rf /opt/jadx /usr/local/bin/jadx"
+      ]
+    },
+    {
+      "id": "dex2jar",
+      "packages": [
+        "dsh-script:dex2jar"
+      ],
+      "requires": [
+        "curl",
+        "unzip",
+        "openjdk-17-jdk-headless"
+      ],
+      "version": "2.4",
+      "versions": [],
+      "bins": [
+        "d2j-dex2jar"
+      ],
+      "install": [
+        "rm -rf /tmp/dsh-ext-dex2jar /opt/dex2jar && mkdir -p /tmp/dsh-ext-dex2jar",
+        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-dex2jar/dex2jar.zip https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip",
+        "unzip -q /tmp/dsh-ext-dex2jar/dex2jar.zip -d /tmp/dsh-ext-dex2jar",
+        "mv /tmp/dsh-ext-dex2jar/dex-tools-v2.4 /opt/dex2jar",
+        "chmod 755 /opt/dex2jar/*.sh",
+        "rm -rf /tmp/dsh-ext-dex2jar",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'exec /opt/dex2jar/d2j-dex2jar.sh \"$@\"' > /usr/local/bin/d2j-dex2jar",
+        "chmod 755 /usr/local/bin/d2j-dex2jar"
+      ],
+      "verify": [
+        "command -v d2j-dex2jar",
+        "test -x /opt/dex2jar/d2j-dex2jar.sh"
+      ],
+      "remove": [
+        "rm -rf /opt/dex2jar /usr/local/bin/d2j-dex2jar"
+      ]
+    },
+    {
+      "id": "cfr",
+      "packages": [
+        "dsh-script:cfr"
+      ],
+      "requires": [
+        "curl",
+        "openjdk-17-jdk-headless"
+      ],
+      "version": "0.152",
+      "versions": [],
+      "bins": [
+        "cfr"
+      ],
+      "install": [
+        "rm -rf /opt/cfr && mkdir -p /opt/cfr",
+        "curl -fL --retry 3 --connect-timeout 20 -o /opt/cfr/cfr-0.152.jar https://repo1.maven.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/cfr/cfr-0.152.jar \"$@\"' > /usr/local/bin/cfr",
+        "chmod 755 /usr/local/bin/cfr"
+      ],
+      "verify": [
+        "test -s /opt/cfr/cfr-0.152.jar",
+        "command -v cfr"
+      ],
+      "remove": [
+        "rm -rf /opt/cfr",
+        "rm -f /usr/local/bin/cfr"
+      ]
+    },
+    {
+      "id": "vineflower",
+      "packages": [
+        "dsh-script:vineflower"
+      ],
+      "requires": [
+        "curl",
+        "openjdk-17-jdk-headless"
+      ],
+      "version": "1.12.0",
+      "versions": [],
+      "bins": [
+        "vineflower"
+      ],
+      "install": [
+        "rm -rf /opt/vineflower && mkdir -p /opt/vineflower",
+        "curl -fL --retry 3 --connect-timeout 20 -o /opt/vineflower/vineflower.jar https://repo1.maven.org/maven2/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/vineflower/vineflower.jar \"$@\"' > /usr/local/bin/vineflower",
+        "chmod 755 /usr/local/bin/vineflower"
+      ],
+      "verify": [
+        "test -s /opt/vineflower/vineflower.jar",
+        "command -v vineflower"
+      ],
+      "remove": [
+        "rm -rf /opt/vineflower",
+        "rm -f /usr/local/bin/vineflower"
+      ]
+    },
+    {
+      "id": "bundletool",
+      "packages": [
+        "dsh-script:bundletool"
+      ],
+      "requires": [
+        "curl",
+        "openjdk-17-jdk-headless"
+      ],
+      "version": "1.18.3",
+      "versions": [],
+      "bins": [
+        "bundletool"
+      ],
+      "install": [
+        "rm -rf /opt/bundletool && mkdir -p /opt/bundletool",
+        "curl -fL --retry 3 --connect-timeout 20 -o /opt/bundletool/bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/bundletool/bundletool.jar \"$@\"' > /usr/local/bin/bundletool",
+        "chmod 755 /usr/local/bin/bundletool"
+      ],
+      "verify": [
+        "test -s /opt/bundletool/bundletool.jar",
+        "command -v bundletool"
+      ],
+      "remove": [
+        "rm -rf /opt/bundletool",
+        "rm -f /usr/local/bin/bundletool"
+      ]
+    },
+    {
+      "id": "apkeditor",
+      "packages": [
+        "dsh-script:apkeditor"
+      ],
+      "requires": [
+        "curl",
+        "openjdk-17-jdk-headless"
+      ],
+      "version": "1.4.9",
+      "versions": [],
+      "bins": [
+        "apkeditor"
+      ],
+      "install": [
+        "rm -rf /opt/apkeditor && mkdir -p /opt/apkeditor",
+        "curl -fL --retry 3 --connect-timeout 20 -o /opt/apkeditor/APKEditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar",
+        "mkdir -p /usr/local/bin",
+        "printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/java -jar /opt/apkeditor/APKEditor.jar \"$@\"' > /usr/local/bin/apkeditor",
+        "chmod 755 /usr/local/bin/apkeditor"
+      ],
+      "verify": [
+        "test -s /opt/apkeditor/APKEditor.jar",
+        "command -v apkeditor"
+      ],
+      "remove": [
+        "rm -rf /opt/apkeditor",
+        "rm -f /usr/local/bin/apkeditor"
+      ]
+    },
+    {
+      "id": "android-python",
+      "packages": [
+        "python3",
+        "python3-pip",
+        "python3-venv",
+        "python3-pyelftools",
+        "python3-capstone",
+        "python3-unicorn",
+        "python3-keystone",
+        "androguard"
       ],
       "versions": [],
       "bins": [
-        "arm-none-eabi-gcc",
-        "openocd"
+        "python3",
+        "androguard"
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install gcc-arm-none-eabi openocd",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install python3 python3-pip python3-venv python3-pyelftools python3-capstone python3-unicorn python3-keystone androguard",
         "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
         "/bin/sh /etc/dsh-glibc-quirks.sh",
         "/usr/bin/dpkg --force-not-root --configure -a"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' gcc-arm-none-eabi | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' openocd | grep -q 'install ok installed'"
+        "dpkg-query -W -f='${Status}' python3 | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-pip | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-venv | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-pyelftools | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-capstone | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-unicorn | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-keystone | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' androguard | grep -q 'install ok installed'"
       ]
     },
     {
-      "id": "cross-aarch64-elf",
+      "id": "lief",
       "packages": [
-        "device-tree-compiler"
+        "dsh-script:lief"
       ],
+      "requires": [
+        "python3",
+        "python3-pip"
+      ],
+      "version": "1.0.0",
       "versions": [],
       "bins": [
-        "aarch64-none-elf-gcc",
-        "dtc"
-      ],
-      "partial": [
-        "gcc-aarch64-none-elf"
+        "python3"
       ],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install device-tree-compiler",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "python3 -m pip install --no-cache-dir --break-system-packages --disable-pip-version-check lief==1.0.0"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' device-tree-compiler | grep -q 'install ok installed'"
+        "python3 -c \"import lief; print(lief.__version__)\""
+      ],
+      "remove": [
+        "python3 -m pip uninstall -y --break-system-packages lief"
       ]
     },
     {
       "id": "cli-tools",
       "packages": [
+        "dsh-script:cli-tools"
+      ],
+      "requires": [
         "ripgrep",
         "fd-find",
         "bat",
@@ -1390,6 +1569,7 @@
         "htop",
         "tree"
       ],
+      "version": "",
       "versions": [],
       "bins": [
         "rg",
@@ -1404,49 +1584,57 @@
         "tree"
       ],
       "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install ripgrep fd-find bat fzf jq eza zoxide tmux htop tree",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
+        "mkdir -p /usr/local/bin",
+        "ln -sf /usr/bin/fdfind /usr/local/bin/fd",
+        "ln -sf /usr/bin/batcat /usr/local/bin/bat"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' ripgrep | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' fd-find | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' bat | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' fzf | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' jq | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' eza | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' zoxide | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' tmux | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' htop | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' tree | grep -q 'install ok installed'"
+        "command -v rg",
+        "command -v fd",
+        "command -v bat",
+        "command -v fzf",
+        "command -v jq",
+        "command -v eza",
+        "command -v zoxide",
+        "command -v tmux",
+        "command -v htop",
+        "command -v tree"
+      ],
+      "remove": [
+        "rm -f /usr/local/bin/fd /usr/local/bin/bat"
       ]
     },
     {
-      "id": "shell-prompt",
-      "packages": [],
-      "versions": [],
-      "bins": [
-        "starship"
-      ],
-      "partial": [
-        "starship"
-      ],
-      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
-    },
-    {
       "id": "uv",
-      "packages": [],
+      "packages": [
+        "dsh-script:uv"
+      ],
+      "requires": [
+        "curl",
+        "tar",
+        "ca-certificates"
+      ],
+      "version": "0.13.16",
       "versions": [],
       "bins": [
         "uv",
         "uvx"
       ],
-      "partial": [
-        "uv"
+      "install": [
+        "rm -rf /tmp/dsh-ext-uv && mkdir -p /tmp/dsh-ext-uv",
+        "curl -fL --retry 3 --connect-timeout 20 -o /tmp/dsh-ext-uv/uv.tar.gz https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-unknown-linux-gnu.tar.gz",
+        "tar -xzf /tmp/dsh-ext-uv/uv.tar.gz -C /tmp/dsh-ext-uv",
+        "mkdir -p /usr/local/bin && cp /tmp/dsh-ext-uv/uv-aarch64-unknown-linux-gnu/uv /usr/local/bin/uv && cp /tmp/dsh-ext-uv/uv-aarch64-unknown-linux-gnu/uvx /usr/local/bin/uvx && chmod 755 /usr/local/bin/uv /usr/local/bin/uvx",
+        "rm -rf /tmp/dsh-ext-uv"
       ],
-      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
+      "verify": [
+        "command -v uv",
+        "command -v uvx",
+        "uv --version"
+      ],
+      "remove": [
+        "rm -f /usr/local/bin/uv /usr/local/bin/uvx"
+      ]
     },
     {
       "id": "pip-packaging",
@@ -1472,130 +1660,50 @@
       ]
     },
     {
-      "id": "net-tunnel",
+      "id": "android-l10n",
       "packages": [
-        "wireguard-tools",
-        "n2n"
+        "translate-toolkit",
+        "python3-polib",
+        "python3-babel",
+        "python3-lxml",
+        "python3-bs4",
+        "python3-openpyxl",
+        "python3-pandas",
+        "csvkit",
+        "dos2unix",
+        "gettext",
+        "libxml2-utils",
+        "xmlstarlet"
       ],
       "versions": [],
       "bins": [
-        "wg",
-        "wg-quick",
-        "edge",
-        "supernode",
-        "frpc",
-        "frps"
-      ],
-      "partial": [
-        "frp"
+        "pot2po",
+        "xgettext",
+        "xmllint",
+        "dos2unix",
+        "xmlstarlet",
+        "csvcut"
       ],
       "install": [
         "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install wireguard-tools n2n",
+        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install translate-toolkit python3-polib python3-babel python3-lxml python3-bs4 python3-openpyxl python3-pandas csvkit dos2unix gettext libxml2-utils xmlstarlet",
         "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
         "/bin/sh /etc/dsh-glibc-quirks.sh",
         "/usr/bin/dpkg --force-not-root --configure -a"
       ],
       "verify": [
-        "dpkg-query -W -f='${Status}' wireguard-tools | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' n2n | grep -q 'install ok installed'"
-      ]
-    },
-    {
-      "id": "net-cloudflared",
-      "packages": [],
-      "versions": [],
-      "bins": [
-        "cloudflared"
-      ],
-      "partial": [
-        "cloudflared"
-      ],
-      "unavailable": "not packaged in Ubuntu 24.04 (see apt-cache search)"
-    },
-    {
-      "id": "vpn-client",
-      "packages": [
-        "nebula",
-        "openvpn",
-        "openconnect"
-      ],
-      "versions": [],
-      "bins": [
-        "tailscale",
-        "nebula",
-        "openvpn",
-        "openconnect"
-      ],
-      "partial": [
-        "tailscale"
-      ],
-      "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install nebula openvpn openconnect",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
-      ],
-      "verify": [
-        "dpkg-query -W -f='${Status}' nebula | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' openvpn | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' openconnect | grep -q 'install ok installed'"
-      ]
-    },
-    {
-      "id": "net-capture",
-      "packages": [
-        "tcpdump",
-        "tshark",
-        "iftop",
-        "nethogs",
-        "mtr"
-      ],
-      "versions": [],
-      "bins": [
-        "tcpdump",
-        "tshark",
-        "iftop",
-        "nethogs",
-        "mtr"
-      ],
-      "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install tcpdump tshark iftop nethogs mtr",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
-      ],
-      "verify": [
-        "dpkg-query -W -f='${Status}' tcpdump | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' tshark | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' iftop | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' nethogs | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' mtr | grep -q 'install ok installed'"
-      ]
-    },
-    {
-      "id": "net-bench",
-      "packages": [
-        "iperf3",
-        "traceroute"
-      ],
-      "versions": [],
-      "bins": [
-        "iperf3",
-        "traceroute"
-      ],
-      "install": [
-        "apt-get -o APT::Sandbox::User= update",
-        "apt-get -o APT::Sandbox::User= -y --no-install-recommends -d install iperf3 traceroute",
-        "dpkg --force-not-root -i /var/cache/apt/archives/*.deb",
-        "/bin/sh /etc/dsh-glibc-quirks.sh",
-        "/usr/bin/dpkg --force-not-root --configure -a"
-      ],
-      "verify": [
-        "dpkg-query -W -f='${Status}' iperf3 | grep -q 'install ok installed'",
-        "dpkg-query -W -f='${Status}' traceroute | grep -q 'install ok installed'"
+        "dpkg-query -W -f='${Status}' translate-toolkit | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-polib | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-babel | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-lxml | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-bs4 | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-openpyxl | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' python3-pandas | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' csvkit | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' dos2unix | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' gettext | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' libxml2-utils | grep -q 'install ok installed'",
+        "dpkg-query -W -f='${Status}' xmlstarlet | grep -q 'install ok installed'"
       ]
     }
   ]

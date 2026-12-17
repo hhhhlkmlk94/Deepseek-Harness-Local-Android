@@ -125,7 +125,7 @@ Cortex Terminal v1.28.0（Apache-2.0）的 `LD_PRELOAD` glibc hook 运行时。�
 
 **20 套工具链，一键装，装完就能编。**
 
-> 扩展中心里一共 **57 个条目**，分 8 类（编译构建 / 交叉编译 / 调试分析 / 逆向分析 / 语言运行时 / 系统与多媒体 / 终端工具 / 网络与组网）。其中**编译相关的就是下面这 20 套工具链**，剩下的是给 Agent 直接调用的能力包 —— 比如逆向分析（radare2、jadx、binwalk 等）、组网（tailscale、wireguard、frp 等）、调试（gdb、strace、valgrind）。
+> 扩展中心现在是一份面向 **Android ARM64-v8a 逆向、构建、重打包与汉化** 的精选清单：**56 个条目**，分 5 类（语言运行时 / 编译构建 / 调试分析 / 逆向分析 / 终端工具）。已移除媒体、组网、裸机交叉编译和无关语言运行时，并补上 jadx、dex2jar、CFR、Vineflower、smali/baksmali、Android SDK 平台与 NDK、R8/D8、QEMU x86_64 用户态模拟、LIEF 及汉化工具链。
 
 ### 不是「能跑脚本」，是完整的编译链
 

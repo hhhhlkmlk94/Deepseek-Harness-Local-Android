@@ -1563,7 +1563,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                     renderAll()
                     val progress = showProgress(getString(R.string.ext_linux_installing_all, pkgs.size))
                     Thread({
-                        val r = runCatching { pkgManager.install(pkgs, option = option) }
+                        val r = runCatching { LinuxExtensionBridge.installPackages(this@ExtensionStoreActivity, pkgs, option = option) }
                             .getOrElse { LinuxPackageManager.OpResult(false, pkgs, it.message ?: "unknown error") }
                         tokens.forEach { (id, tok) -> ExtensionOperationCoordinator.end(id, tok) }
                         val snap = runCatching { pkgManager.snapshot(option, force = true) }.getOrNull()
@@ -1662,7 +1662,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                     tokens[h.ext.id] = token
                 }
                 val r = try {
-                    runCatching { pkgManager.install(distinctPkgs, option = repairOption) }
+                    runCatching { LinuxExtensionBridge.installPackages(this@ExtensionStoreActivity, distinctPkgs, option = repairOption) }
                         .getOrElse { LinuxPackageManager.OpResult(false, distinctPkgs, it.message ?: "unknown error") }
                 } finally {
                     tokens.forEach { (id, tok) -> ExtensionOperationCoordinator.end(id, tok) }

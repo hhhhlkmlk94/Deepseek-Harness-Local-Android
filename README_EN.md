@@ -93,7 +93,7 @@ leave you to wrestle a toolchain together yourself. Here it is one tap, then you
 
 **20 toolchains, one-tap install, ready to build.**
 
-> The Extension Center carries **57 entries** across 8 categories (build, cross-compiling, debugging, reverse analysis, language runtimes, system & multimedia, terminal tools, networking). **These 20 toolchains are the compiling-related ones**; the rest are capability packages the agent calls directly — reverse engineering (radare2, jadx, binwalk and friends), networking (tailscale, wireguard, frp), debugging (gdb, strace, valgrind).
+> The Extension Center is now a curated **Android ARM64-v8a reverse-engineering, build, repackaging and localization** list: **56 entries** across 5 categories (language runtimes, build and tooling, debugging, reverse engineering, terminal tools). Irrelevant media, networking, bare-metal cross-compiling and language runtimes were removed; jadx, dex2jar, CFR, Vineflower, smali/baksmali, Android SDK platforms and NDK, R8/D8, QEMU x86_64 user-mode emulation, LIEF and localization tooling were added.
 
 ### Not "can run a script" — a complete build chain
 

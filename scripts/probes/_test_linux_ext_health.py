@@ -165,8 +165,8 @@ def main():
     ok(rb is not None, "[E0] repairBroken() body extracted")
     if rb is not None:
         ok("if (linuxMode)" in rb, "[E1] repairBroken keeps its Linux branch")
-        ok("pkgManager.install(" in rb,
-           "[E2] Linux branch re-installs via pkgManager (apk/apt)",
+        ok("pkgManager.install(" in rb or "LinuxExtensionBridge.installPackages(" in rb,
+           "[E2] Linux branch re-installs via pkgManager or bridge batch (apk/apt/script)",
            "the Linux repair must go through the distro package manager")
 
     print("\n[F] 反向自检：正则真的能识别这些形态")

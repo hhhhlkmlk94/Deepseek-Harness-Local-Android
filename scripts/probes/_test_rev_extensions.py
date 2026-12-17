@@ -30,9 +30,11 @@ MGR = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
 ACT = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
                    "ExtensionStoreActivity.kt")
 
-RE_IDS = ["radare2", "binwalk", "yara", "patchelf", "upx", "hexdump",
-          "elfutils", "sleuthkit", "ltrace", "net-tools", "apk-reverse"]
-LINUX_ONLY = ["coverage", "cross-arm-none-eabi", "cross-aarch64-elf"]
+NATIVE_REVERSE = ["radare2", "binwalk", "yara", "patchelf", "upx", "hexdump",
+                  "elfutils", "sleuthkit", "ltrace", "apk-reverse"]
+RE_IDS = NATIVE_REVERSE + ["jadx", "dex2jar", "cfr", "vineflower",
+                           "bundletool", "apkeditor", "android-python", "lief"]
+LINUX_ONLY = ["coverage"]
 
 fails = []
 checks = [0]
@@ -291,8 +293,10 @@ else:
 print("\n[G] 反例守卫（探针自身不能退化）")
 ok("all RE_IDS are present",
    sum(1 for r in RE_IDS if r in items) == len(RE_IDS))
-ok("reverse entries are NOT marked linuxOnly (both repos have them)",
-   all(not items[r].get("linuxOnly") for r in RE_IDS if r in items))
+ok("legacy reverse entries are NOT marked linuxOnly (both repos have them)",
+   all(not items[r].get("linuxOnly") for r in NATIVE_REVERSE if r in items))
+ok("new Android reverse/helper entries are linuxOnly",
+   all(items[r].get("linuxOnly") for r in RE_IDS if r not in NATIVE_REVERSE and r in items))
 actual_rev = sorted(i["id"] for i in cat["items"] if i.get("categoryKey") == "reverse")
 ok("RE_IDS matches the actual reverse-keyed entries", actual_rev == sorted(RE_IDS),
    str(actual_rev))

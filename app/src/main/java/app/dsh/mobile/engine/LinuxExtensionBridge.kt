@@ -2,6 +2,7 @@ package app.dsh.mobile.engine
 
 import android.content.Context
 import android.util.Log
+import java.io.File
 import org.json.JSONObject
 
 /**
@@ -31,13 +32,30 @@ object LinuxExtensionBridge {
     internal data class Recipe(
         val id: String,
         val packages: List<String>,
+        val requires: List<String>,
         val versions: List<RecipeVersion>,
         val install: List<String>,
         val verify: List<String>,
         val bins: List<String>,
         val partial: List<String>,
         val unavailable: String?,
+        val version: String,
+        val remove: List<String>,
     )
+
+    /**
+     * 非 apt 工具用虚拟包名 `dsh-script:<recipe-id>` 表示。
+     *
+     * 这类条目仍通过扩展中心安装/删除/探活，但实际执行的是配方里的命令
+     * （例如下载 jadx、dex2jar、uv 或 Android SDK 归档）。安装成功后写入
+     * rootfs 标记，由 [LinuxPackageManager.snapshot] 合并进已安装表，
+     * 因而 UI、/ext/list、健康检查和修复链路沿用同一套状态机。
+     */
+    internal const val SCRIPT_PREFIX = "dsh-script:"
+
+    internal fun isScriptPackage(pkg: String): Boolean = pkg.startsWith(SCRIPT_PREFIX)
+
+    private fun scriptRecipeId(pkg: String): String = pkg.removePrefix(SCRIPT_PREFIX)
 
     private fun parseList(o: JSONObject, key: String): List<String> {
         val a = o.optJSONArray(key) ?: return emptyList()
@@ -76,12 +94,15 @@ object LinuxExtensionBridge {
             out[id] = Recipe(
                 id = id,
                 packages = parseList(o, "packages"),
+                requires = parseList(o, "requires"),
                 versions = versions,
                 install = parseList(o, "install"),
                 verify = parseList(o, "verify"),
                 bins = parseList(o, "bins"),
                 partial = parseList(o, "partial"),
                 unavailable = o.optString("unavailable").takeIf { it.isNotBlank() },
+                version = o.optString("version").trim(),
+                remove = parseList(o, "remove"),
             )
         }
         return out
@@ -235,7 +256,151 @@ object LinuxExtensionBridge {
         }
         val recipeCmds = installCommands(ext, versionId, ctx)
         Log.i(TAG, "installing ${ext.id}${versionId?.let { ":$it" } ?: ""} as ${pkgs.joinToString(" ")}; recipe=${recipeCmds.joinToString(" ; ")}")
-        return LinuxPackageManager.get(ctx).install(pkgs, onLine = onLine, option = target)
+        return installResolvedPackages(ctx, pkgs, onLine = onLine, option = target)
+    }
+
+    /**
+     * 批量安装入口：扩展中心「安装全部缺失」和修复共用。
+     * apt 包合并成一次调用，脚本型配方按各自的虚拟包名依次执行。
+     */
+    fun installPackages(
+        ctx: Context,
+        packages: List<String>,
+        timeoutMs: Long = 900_000L,
+        onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option? = null,
+    ): LinuxPackageManager.OpResult = installResolvedPackages(
+        ctx,
+        packages.distinct(),
+        timeoutMs = timeoutMs,
+        onLine = onLine,
+        option = option ?: LinuxRootfsCatalog.active(ctx),
+    )
+
+    private fun installResolvedPackages(
+        ctx: Context,
+        packages: List<String>,
+        timeoutMs: Long = 900_000L,
+        onLine: ((String) -> Unit)? = null,
+        option: LinuxRootfsCatalog.Option,
+    ): LinuxPackageManager.OpResult {
+        val out = StringBuilder()
+        val aptPackages = packages.filterNot(::isScriptPackage)
+        val scriptIds = packages.filter(::isScriptPackage).map(::scriptRecipeId).distinct()
+        if (aptPackages.isNotEmpty()) {
+            val r = LinuxPackageManager.get(ctx).install(
+                aptPackages,
+                timeoutMs = timeoutMs,
+                onLine = onLine,
+                option = option,
+            )
+            if (out.isNotEmpty()) out.append('\n')
+            out.append(r.rawOutput)
+            if (!r.ok) return LinuxPackageManager.OpResult(false, packages, out.toString())
+        }
+        for (id in scriptIds) {
+            val r = runScriptRecipe(ctx, id, option, onLine)
+            if (out.isNotEmpty()) out.append('\n')
+            out.append(r.rawOutput)
+            if (!r.ok) return LinuxPackageManager.OpResult(false, packages, out.toString())
+        }
+        LinuxPackageManager.get(ctx).invalidate(option)
+        return LinuxPackageManager.OpResult(true, packages, out.toString().trim())
+    }
+
+    private fun markerFile(ctx: Context, id: String, option: LinuxRootfsCatalog.Option): File =
+        File(LinuxEnvironmentManager.get(ctx).rootfsDir(option), "var/lib/dsh-ext/$id/installed")
+
+    private fun markScriptInstalled(
+        ctx: Context,
+        id: String,
+        version: String,
+        option: LinuxRootfsCatalog.Option,
+    ) {
+        val marker = markerFile(ctx, id, option)
+        marker.parentFile?.mkdirs()
+        marker.writeText(version.ifBlank { "installed" } + "\n")
+    }
+
+    private fun scriptOutput(sb: StringBuilder, line: String) {
+        if (line.isBlank()) return
+        if (sb.isNotEmpty() && !sb.endsWith("\n")) sb.append('\n')
+        sb.append(line.trimEnd()).append('\n')
+    }
+
+    private fun runScriptRecipe(
+        ctx: Context,
+        id: String,
+        option: LinuxRootfsCatalog.Option,
+        onLine: ((String) -> Unit)? = null,
+    ): LinuxPackageManager.OpResult {
+        val recipe = recipes(ctx)?.get(id)
+            ?: return LinuxPackageManager.OpResult(false, listOf("$SCRIPT_PREFIX$id"), "unknown script recipe: $id")
+        val packages = listOf("$SCRIPT_PREFIX$id")
+        val sb = StringBuilder()
+        val pm = LinuxPackageManager.get(ctx)
+        if (recipe.requires.isNotEmpty()) {
+            val req = pm.install(recipe.requires, timeoutMs = 900_000L, onLine = onLine, option = option)
+            scriptOutput(sb, req.rawOutput)
+            if (!req.ok) {
+                return LinuxPackageManager.OpResult(false, packages, sb.toString().trim())
+            }
+        }
+        if (id == QEMU_AMD64_RECIPE) {
+            val q = LinuxEnvironmentManager.get(ctx).ensureQemuAmd64(force = true, onLine = onLine)
+            scriptOutput(sb, q.raw)
+            if (!q.ok) {
+                return LinuxPackageManager.OpResult(false, packages, sb.toString().trim().ifBlank { q.detail })
+            }
+        } else {
+            if (recipe.install.isEmpty()) {
+                return LinuxPackageManager.OpResult(false, packages, "script recipe $id has no install commands")
+            }
+            val runner = LinuxContainerRunner.get(ctx)
+            for (cmd in recipe.install) {
+                scriptOutput(sb, "$ $cmd")
+                val r = runner.run(
+                    "/bin/sh",
+                    listOf("-c", cmd),
+                    timeoutMs = 900_000L,
+                    onLine = onLine,
+                    option = option,
+                )
+                scriptOutput(sb, r.combined())
+                if (!r.ok) {
+                    return LinuxPackageManager.OpResult(
+                        false,
+                        packages,
+                        sb.toString().trim().ifBlank { "script command failed: $cmd" },
+                    )
+                }
+            }
+        }
+        if (recipe.verify.isEmpty()) {
+            return LinuxPackageManager.OpResult(false, packages, "script recipe $id has no verify commands")
+        }
+        val runner = LinuxContainerRunner.get(ctx)
+        for (cmd in recipe.verify) {
+            scriptOutput(sb, "$ $cmd")
+            val r = runner.run(
+                "/bin/sh",
+                listOf("-c", cmd),
+                120_000L,
+                onLine = onLine,
+                option = option,
+            )
+            scriptOutput(sb, r.combined())
+            if (!r.ok) {
+                return LinuxPackageManager.OpResult(
+                    false,
+                    packages,
+                    sb.toString().trim().ifBlank { "script verification failed: $cmd" },
+                )
+            }
+        }
+        markScriptInstalled(ctx, id, recipe.version, option)
+        scriptOutput(sb, "installed $id${recipe.version.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""}")
+        return LinuxPackageManager.OpResult(true, packages, sb.toString().trim())
     }
 
     fun remove(
@@ -251,8 +416,40 @@ object LinuxExtensionBridge {
         if (pkgs.isEmpty()) {
             return LinuxPackageManager.OpResult(false, emptyList(), "no packages to remove")
         }
-        return LinuxPackageManager.get(ctx).remove(pkgs, onLine = onLine, option = target)
+        val out = StringBuilder()
+        val aptPackages = pkgs.filterNot(::isScriptPackage)
+        val scriptIds = pkgs.filter(::isScriptPackage).map(::scriptRecipeId).distinct()
+        if (aptPackages.isNotEmpty()) {
+            val r = LinuxPackageManager.get(ctx).remove(aptPackages, onLine = onLine, option = target)
+            scriptOutput(out, r.rawOutput)
+            if (!r.ok) return LinuxPackageManager.OpResult(false, pkgs, out.toString().trim())
+        }
+        val runner = LinuxContainerRunner.get(ctx)
+        for (id in scriptIds) {
+            val recipe = recipes(ctx)?.get(id)
+            if (recipe != null) {
+                for (cmd in recipe.remove) {
+                    scriptOutput(out, "$ $cmd")
+                    val r = runner.run(
+                        "/bin/sh",
+                        listOf("-c", cmd),
+                        180_000L,
+                        onLine = onLine,
+                        option = target,
+                    )
+                    scriptOutput(out, r.combined())
+                    if (!r.ok) {
+                        return LinuxPackageManager.OpResult(false, pkgs, out.toString().trim())
+                    }
+                }
+            }
+            markerFile(ctx, id, target).parentFile?.deleteRecursively()
+        }
+        LinuxPackageManager.get(ctx).invalidate(target)
+        return LinuxPackageManager.OpResult(true, pkgs, out.toString().trim().ifBlank { "removed ${pkgs.joinToString(" ")}" })
     }
+
+    private const val QEMU_AMD64_RECIPE = "qemu-amd64"
 
     fun state(
         ctx: Context,
