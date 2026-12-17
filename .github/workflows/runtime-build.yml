@@ -82,7 +82,7 @@ jobs:
       scripts_sha: ${{ steps.decide.outputs.scripts_sha }}
       reason: ${{ steps.decide.outputs.reason }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: 计算本地 runtime 脚本指纹
         id: local
@@ -196,6 +196,18 @@ jobs:
               ;;
           esac
 
+          # fix.10：只有发布分支 zh-cn 或 tag 才允许更新滚动 runtime。
+          # schedule / workflow_run 跑在默认分支 main（上游代码），其他分支同理，只构建不发布，
+          # 避免 zh-cn 出包时取到非 zh-cn 源码构建的 runtime。
+          case "$PUSH_REF" in
+            refs/heads/zh-cn|refs/tags/*) ;;
+            *)
+              if [ "$PUBLISH" = "true" ]; then
+                PUBLISH=false; REASON="$REASON（ref=$PUSH_REF 非 zh-cn/tag → 只构建不发布）"
+              fi
+              ;;
+          esac
+
           {
             echo "## runtime-build 决策"
             echo ""
@@ -232,13 +244,13 @@ jobs:
             abi: x86_64
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # esbuild 用于 scripts/patch-webview-syntax-floor.py：把前端入口 chunk 的
       # `class static {}`（Chrome 94）降级到 Chrome 85，与 polyfill 的 API 门槛对齐。
       # 不装的话那个脚本会 **fail-fast 退出**（而不是静默跳过）—— 静默跳过的后果是
       # Chrome 85~93 的设备「通过门禁 → 白屏」。
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24.24.0"
 
@@ -369,7 +381,7 @@ jobs:
           esac
           echo "去重内容 OK（无嵌套 zod / 10 锚点 / corepack 完好 / 文件数=$N）"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: runtime-${{ matrix.abi }}
           path: |
@@ -377,7 +389,7 @@ jobs:
             runtime-meta.json
           retention-days: 3
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: runtime-meta-${{ matrix.abi }}
           path: runtime-meta.json
@@ -393,7 +405,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: runtime-*
           path: dist
@@ -441,7 +453,7 @@ jobs:
           cat body.md
 
       - name: 发布滚动 runtime prerelease
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: runtime
           name: Runtime · dsh ${{ needs.decide.outputs.dsh_version }}
