@@ -135,13 +135,12 @@ object CortexDevPackages {
 
             val additions = File(root, STATUS_RESOURCE)
             if (!additions.isFile) return Outcome(Result.FAILED, "overlay has no status stanzas")
-            val merged = synchronized(DpkgStatus.lock) {
+            val (merged, after) = synchronized(DpkgStatus.lock) {
                 val current = statusFile.readText()
                 val updated = mergeStatus(current, additions.readText())
                 if (updated != null) writeAtomically(statusFile, updated)
-                updated != null
+                (updated != null) to statusFile.readText()
             }
-            val after = statusFile.readText()
             val missing = PACKAGES.filter { !isInstalled(after, it) }
             if (missing.isNotEmpty()) return Outcome(Result.FAILED, "not registered: ${missing.joinToString()}")
             writeMarker(marker, "libc6 $libc: ${PACKAGES.joinToString()}")

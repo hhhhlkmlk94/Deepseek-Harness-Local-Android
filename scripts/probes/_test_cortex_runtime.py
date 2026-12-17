@@ -81,6 +81,9 @@ def main():
     ok("const val VERSION = \"cortex-v1.28.0-dsh1\"" in runtime, "A4 DSH 运行时版本标记")
     ok("private const val HOOK_SIZE = 279_392L" in runtime, "A5 部署时校验 hook 大小")
     ok("const val HOOK_REL = \"usr/lib/libcortex-hook.so\"" in runtime, "A6 hook 落在 rootfs/usr/lib")
+    # fix.6：运行时部署也校验内容哈希，与 A2、verify-apk-assets.py 三方同源。
+    ok("91cd02d1de7576f4bc6a8792d8f8974a8c56581b3f7b52454673a139847df0db" in runtime
+       and "HOOK_SHA256" in runtime, "A7 部署时校验 hook SHA-256（与 A2/verify 同源）")
 
     print("[B] Ubuntu 24.04 / glibc 2.39 兼容层")
     for pkg in ("libc6 libc6-dev libc6-dbg", "libc-bin", "libc-dev-bin", "locales"):

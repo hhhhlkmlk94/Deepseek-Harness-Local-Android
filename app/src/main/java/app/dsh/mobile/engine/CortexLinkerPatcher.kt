@@ -292,9 +292,37 @@ object CortexLinkerPatcher {
         }
     }
 
-    fun patchAllDynamicLinkers(root: File): Int {
-        if (!root.exists() || !root.isDirectory) return 0
-        var total = 0
+    /** 单个候选文件的 patch 结果（fix.6：把旧的「返回 0」按原因拆开）。 */
+    enum class PatchFileStatus {
+        /** 不是 ELF / 架构不符 / 无可执行段 / 读取异常 —— 不参与判定。 */
+        NOT_ELIGIBLE,
+        /** 完整扫过且无需改写（已 patch 过，或该文件本就无可 patch 调用点）。 */
+        ALREADY_PATCHED,
+        /** 本轮实际写入成功，[FilePatch.sites] 为改写的调用点数。 */
+        PATCHED,
+        /** 扫出待改写内容但落盘失败（tmp 写入 / 原子替换失败）。 */
+        WRITE_FAILED,
+    }
+
+    data class FilePatch(val status: PatchFileStatus, val sites: Int)
+
+    /**
+     * 汇总结果（fix.6）：
+     * · [eligible] —— 完整参与 ELF 扫描的候选文件数（PATCHED / ALREADY_PATCHED / WRITE_FAILED）；
+     * · [patchedSites] —— 本轮实际改写的 syscall 调用点总数；
+     * · [writeFailures] —— 扫出内容但落盘失败的文件数。
+     *
+     * 旧的 `Int` 返回把「全部已 patch」「无候选文件」「部分写失败」都折叠成 0，
+     * 调用方无法区分，导致半成功被固化进 marker、marker 丢失后被误判拒绝 ——
+     * 判定规则见 [LinuxCortexRuntime.ensureGlibc]。
+     */
+    data class PatchOutcome(val eligible: Int, val patchedSites: Int, val writeFailures: Int)
+
+    fun patchAllDynamicLinkers(root: File): PatchOutcome {
+        if (!root.exists() || !root.isDirectory) return PatchOutcome(0, 0, 0)
+        var eligible = 0
+        var patchedSites = 0
+        var writeFailures = 0
         try {
             val rootCanonicalPath = root.canonicalFile.path
             // glibc's loader and libc are in usr/lib and its multiarch directories (lib and lib64 link
@@ -326,7 +354,13 @@ object CortexLinkerPatcher {
                             target.isFile &&
                             !isSymlink(target)
                         ) {
-                            total += patchDynamicLinker(target)
+                            val fp = patchDynamicLinker(target)
+                            when (fp.status) {
+                                PatchFileStatus.NOT_ELIGIBLE -> {}
+                                PatchFileStatus.WRITE_FAILED -> { eligible++; writeFailures++ }
+                                PatchFileStatus.ALREADY_PATCHED -> eligible++
+                                PatchFileStatus.PATCHED -> { eligible++; patchedSites += fp.sites }
+                            }
                         }
                     }
                 }
@@ -334,7 +368,7 @@ object CortexLinkerPatcher {
         } catch (e: Exception) {
             Log.e(TAG, "Error patching dynamic linkers and libc", e)
         }
-        return total
+        return PatchOutcome(eligible, patchedSites, writeFailures)
     }
 
     fun fixAbsoluteSymlinks(root: File) {
@@ -451,14 +485,14 @@ object CortexLinkerPatcher {
             bytes[targetOffset + 5] == 0xdf.toByte()
     }
 
-    fun patchDynamicLinker(file: File): Int {
+    fun patchDynamicLinker(file: File): FilePatch {
         if (!file.exists() || !file.isFile || isSymlink(file)) {
-            return 0
+            return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
         }
         try {
             val bytes = file.readBytes()
             val fileSize = bytes.size.toLong()
-            if (bytes.size < 52) return 0
+            if (bytes.size < 52) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
 
             // Validate ELF magic: 0x7F 'E' 'L' 'F'
             if (bytes[0] != 0x7f.toByte() ||
@@ -466,18 +500,18 @@ object CortexLinkerPatcher {
                 bytes[2] != 'L'.code.toByte() ||
                 bytes[3] != 'F'.code.toByte()
             ) {
-                return 0
+                return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
             }
 
             val eiClass = bytes[4].toInt() and 0xFF
             val eiData = bytes[5].toInt() and 0xFF
-            if (eiData != ELFDATA2LSB) return 0
-            if (eiClass != ELFCLASS64 && eiClass != ELFCLASS32) return 0
-            if (eiClass == ELFCLASS64 && bytes.size < 64) return 0
+            if (eiData != ELFDATA2LSB) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
+            if (eiClass != ELFCLASS64 && eiClass != ELFCLASS32) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
+            if (eiClass == ELFCLASS64 && bytes.size < 64) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
 
             val eMachine = readU16Le(bytes, 18)
-            if (eiClass == ELFCLASS64 && eMachine != EM_AARCH64) return 0
-            if (eiClass == ELFCLASS32 && eMachine != EM_ARM) return 0
+            if (eiClass == ELFCLASS64 && eMachine != EM_AARCH64) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
+            if (eiClass == ELFCLASS32 && eMachine != EM_ARM) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
 
             val execSegments = mutableListOf<Pair<Int, Int>>()
 
@@ -486,9 +520,9 @@ object CortexLinkerPatcher {
                 val ePhentsize = readU16Le(bytes, 54)
                 val ePhnum = readU16Le(bytes, 56)
 
-                if (ePhoff <= 0L || ePhentsize !in 56..4096 || ePhnum !in 1..1024) return 0
+                if (ePhoff <= 0L || ePhentsize !in 56..4096 || ePhnum !in 1..1024) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
                 val tableBytes = ePhnum.toLong() * ePhentsize.toLong()
-                if (ePhoff > fileSize - tableBytes) return 0
+                if (ePhoff > fileSize - tableBytes) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
 
                 for (idx in 0 until ePhnum) {
                     val phOff = (ePhoff + idx.toLong() * ePhentsize.toLong()).toInt()
@@ -498,7 +532,7 @@ object CortexLinkerPatcher {
                     val pFilesz = readU64Le(bytes, phOff + 32)
 
                     if (pType == PT_LOAD) {
-                        if (pOffset < 0L || pFilesz < 0L || pOffset > fileSize - pFilesz) return 0
+                        if (pOffset < 0L || pFilesz < 0L || pOffset > fileSize - pFilesz) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
                         if ((pFlags and PF_X) != 0L && pFilesz > 0L) {
                             execSegments.add(Pair(pOffset.toInt(), (pOffset + pFilesz).toInt()))
                         }
@@ -509,9 +543,9 @@ object CortexLinkerPatcher {
                 val ePhentsize = readU16Le(bytes, 42)
                 val ePhnum = readU16Le(bytes, 44)
 
-                if (ePhoff <= 0L || ePhentsize !in 32..4096 || ePhnum !in 1..1024) return 0
+                if (ePhoff <= 0L || ePhentsize !in 32..4096 || ePhnum !in 1..1024) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
                 val tableBytes = ePhnum.toLong() * ePhentsize.toLong()
-                if (ePhoff > fileSize - tableBytes) return 0
+                if (ePhoff > fileSize - tableBytes) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
 
                 for (idx in 0 until ePhnum) {
                     val phOff = (ePhoff + idx.toLong() * ePhentsize.toLong()).toInt()
@@ -521,7 +555,7 @@ object CortexLinkerPatcher {
                     val pFlags = readU32Le(bytes, phOff + 24)
 
                     if (pType == PT_LOAD) {
-                        if (pOffset < 0L || pFilesz < 0L || pOffset > fileSize - pFilesz) return 0
+                        if (pOffset < 0L || pFilesz < 0L || pOffset > fileSize - pFilesz) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
                         if ((pFlags and PF_X) != 0L && pFilesz > 0L) {
                             execSegments.add(Pair(pOffset.toInt(), (pOffset + pFilesz).toInt()))
                         }
@@ -529,7 +563,7 @@ object CortexLinkerPatcher {
                 }
             }
 
-            if (execSegments.isEmpty()) return 0
+            if (execSegments.isEmpty()) return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
 
             var modified = false
             var patched = 0
@@ -700,7 +734,7 @@ object CortexLinkerPatcher {
             }
 
             if (modified) {
-                val parent = file.parentFile ?: return 0
+                val parent = file.parentFile ?: return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
                 val tmp = File(parent, "${file.name}.ctx_patch_tmp")
                 deleteIfExists(tmp)
                 tmp.outputStream().use { it.write(bytes) }
@@ -710,19 +744,25 @@ object CortexLinkerPatcher {
                 try { Os.chmod(tmp.absolutePath, 448) } catch (_: Exception) {}
                 if (!atomicReplace(tmp, file)) {
                     deleteIfExists(tmp)
-                    return 0
+                    // 扫到了待改写内容却没写进去：必须让调用方知道（旧实现折成 0，
+                    // 半 patch 状态会被 marker 固化）。
+                    return FilePatch(PatchFileStatus.WRITE_FAILED, 0)
                 }
                 file.setExecutable(true, true)
                 file.setReadable(true, true)
                 file.setWritable(true, true)
                 try { Os.chmod(file.absolutePath, 448) } catch (_: Exception) {}
                 Log.i(TAG, "Successfully wrote patched linker atomically: ${file.absolutePath}")
-                return patched
+                return FilePatch(PatchFileStatus.PATCHED, patched)
             }
-            return 0
+            // 扫描完整走完且无内容命中：视为已 patch（幂等二遍扫）。
+            // marker 丢失后的恢复路径依赖这一分支 —— 旧实现折成 0，ensureGlibc
+            // 会把已完全可用的环境误判为「无 eligible 调用点」而永久拒绝。
+            // 最终可执行性由 LinuxContainerRunner.probe() 兜底证明。
+            return FilePatch(PatchFileStatus.ALREADY_PATCHED, 0)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to patch dynamic linker: ${file.absolutePath}", e)
         }
-        return 0
+        return FilePatch(PatchFileStatus.NOT_ELIGIBLE, 0)
     }
 }

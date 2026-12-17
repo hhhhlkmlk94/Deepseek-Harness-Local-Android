@@ -48,6 +48,28 @@ def main() -> int:
         )):
             fail("missing Linux Cortex devpkgs overlay (tar or tar.gz)")
 
+        # fix.6：Cortex 链路三资产不只查存在，还要查内容指纹。release APK 里
+        # 的 hook .so 是整条 Linux 链路的命门，字节数能被同长度坏资产骗过，
+        # 哈希不能。常量值与探针 A2/A3、LinuxCortexRuntime.HOOK_SHA256 同源。
+        hook = z.read("assets/linux/libcortex-hook-arm64.so")
+        if len(hook) != 279392:
+            fail(f"hook size mismatch: {len(hook)} != 279392")
+        if hashlib.sha256(hook).hexdigest() != \
+                "91cd02d1de7576f4bc6a8792d8f8974a8c56581b3f7b52454673a139847df0db":
+            fail("libcortex-hook-arm64.so sha256 mismatch with pinned Cortex v1.28.0 asset")
+        overlay_name = "assets/linux/devpkgs-arm64.tar.gz" \
+            if "assets/linux/devpkgs-arm64.tar.gz" in names else "assets/linux/devpkgs-arm64.tar"
+        overlay = z.read(overlay_name)
+        # AGP 会把源 .tar.gz 资产以解压后的 .tar 存入 APK，两种形态指纹不同。
+        overlay_sha = {
+            "assets/linux/devpkgs-arm64.tar.gz":
+                "53fad9025c1ee97352d21c125f3e20f67898ce7e20105873065164163ec13071",
+            "assets/linux/devpkgs-arm64.tar":
+                "b9db26d8034f9fdb12c577a5f6052b86a06efbd8651ef9a49a9cc2a8861ce3b6",
+        }[overlay_name]
+        if hashlib.sha256(overlay).hexdigest() != overlay_sha:
+            fail(f"{overlay_name} sha256 mismatch with pinned devpkgs overlay")
+
         if "assets/runtime/MANIFEST.json" not in names:
             fail("missing assets/runtime/MANIFEST.json")
         man = json.loads(z.read("assets/runtime/MANIFEST.json"))

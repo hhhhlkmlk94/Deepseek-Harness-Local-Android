@@ -6,6 +6,7 @@ import android.util.Log
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.security.MessageDigest
 
 /**
  * DSH's rootfs-side setup for the borrowed Cortex v1.28.0 runtime.
@@ -40,6 +41,16 @@ object LinuxCortexRuntime {
     private const val GLIBC_MARKER = "etc/dsh-cortex-glibc"
     private const val APT_PIN_FILE = "etc/apt/preferences.d/01dsh-cortex-pins"
     private const val HOOK_SIZE = 279_392L
+
+    /**
+     * fix.6：hook 资产的内容指纹（Cortex v1.28.0 官方 release 二进制）。
+     * 字节数可被「恰好同长度的坏资产」骗过，SHA-256 不可；与
+     * scripts/probes/_test_cortex_runtime.py 的 A2 断言、scripts/verify-apk-assets.py
+     * 的发布校验共用同一常量值。升级 hook 时必须与本文件 [VERSION]、
+     * [HOOK_SIZE] 三处同步，且探针 A1/A2 会强制资产本身一致。
+     */
+    private const val HOOK_SHA256 =
+        "91cd02d1de7576f4bc6a8792d8f8974a8c56581b3f7b52454673a139847df0db"
 
     private val APT_PINS = """
         Explanation: Keep the Android-safe patched glibc; stock upgrades would restore syscalls blocked by Android's seccomp filter.
@@ -153,7 +164,7 @@ object LinuxCortexRuntime {
         if (!writePins(root)) return false
         if (!ensureGlibc(root, option, log)) return false
 
-        val overlay = CortexDevPackages.ensureInstalled(
+        var overlay = CortexDevPackages.ensureInstalled(
             root = root,
             tmpDir = ctx.cacheDir,
             openOverlay = {
@@ -164,9 +175,32 @@ object LinuxCortexRuntime {
             extract = extractTar,
             log = log,
         )
+        if (overlay.result == CortexDevPackages.Result.BUSY) {
+            // fix.6：BUSY 是「可重试的软失败」，不是环境坏。并发窗口两种成因：
+            //   · 另一线程正持进程内锁解 overlay（秒级）；
+            //   · 容器内 apt 正占着 dpkg 文件锁。
+            // 旧实现把 BUSY 归入失败分支 → readiness 判 Unavailable，UI 刷新与
+            // AgentBridge 并发冷启时后到者直接被判死，还可能反复重撞。先短暂
+            // 等一次再试；仍 BUSY 则放行 —— overlay 是 libc6-dev 头文件，轻量
+            // 命令（probe、sh -c）不依赖它，真正写 dpkg 状态的操作由 dpkg/apt
+            // 自己的文件锁兜底。
+            runCatching { Thread.sleep(300) }
+            overlay = CortexDevPackages.ensureInstalled(
+                root = root,
+                tmpDir = ctx.cacheDir,
+                openOverlay = {
+                    listOf(DEVPKGS_ASSET, DEVPKGS_ASSET_GZ).asSequence()
+                        .mapNotNull { name -> runCatching { ctx.assets.open(name) }.getOrNull() }
+                        .firstOrNull()
+                },
+                extract = extractTar,
+                log = log,
+            )
+        }
         if (overlay.result != CortexDevPackages.Result.INSTALLED &&
             overlay.result != CortexDevPackages.Result.ALREADY_DONE &&
-            overlay.result != CortexDevPackages.Result.NOT_NEEDED
+            overlay.result != CortexDevPackages.Result.NOT_NEEDED &&
+            overlay.result != CortexDevPackages.Result.BUSY
         ) {
             log("dev package overlay failed: $overlay")
             return false
@@ -207,7 +241,25 @@ object LinuxCortexRuntime {
             dst.parentFile?.mkdirs()
             val tmp = File(dst.parentFile, dst.name + ".tmp")
             ctx.assets.open(HOOK_ASSET).use { input ->
-                tmp.outputStream().use { output -> input.copyTo(output) }
+                tmp.outputStream().use { output ->
+                    // 流式复制时同步算 SHA-256：字节数可被同长度的坏资产骗过，
+                    // 内容哈希不可（fix.6）。与 HOOK_SHA256 常量、探针 A2、
+                    // verify-apk-assets.py 三方共用同一指纹。
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val buf = ByteArray(1 shl 16)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        digest.update(buf, 0, n)
+                        output.write(buf, 0, n)
+                    }
+                    val sha = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (sha != HOOK_SHA256) {
+                        tmp.delete()
+                        Log.e(TAG, "hook asset sha256 mismatch: expected $HOOK_SHA256")
+                        return false
+                    }
+                }
             }
             if (tmp.length() != HOOK_SIZE) {
                 tmp.delete()
@@ -258,9 +310,27 @@ object LinuxCortexRuntime {
         val previous = runCatching { marker.readText().trim() }.getOrDefault("")
         if (previous == wanted) return true
 
-        val patched = CortexLinkerPatcher.patchAllDynamicLinkers(root)
-        if (patched <= 0) {
-            log("glibc patch found no eligible call sites; refusing an unpatched rootfs")
+        // fix.6：patch 结果按三态判定，旧实现（`patched <= 0` 即失败）有两个死局：
+        //   ① 部分文件写盘失败也被折叠进总数，只要有一个成功就写下「全部文件当前
+        //      签名」的 marker —— 半 patch 状态被永久固化，未 patch 的 glibc 在
+        //      Android seccomp 下触发 SIGSYS 且无自愈路径；
+        //   ② marker 丢失（用户清理/备份恢复）后，所有文件已 patch 过，二遍扫描
+        //      零命中 → 旧实现报「无 eligible 调用点」拒绝，环境已完全可用却每次
+        //      冷启都失败，报错文案与真实状态相反。
+        // 新判定：无候选文件才硬失败；有写盘失败则不写 marker 下一轮重试；
+        // 「扫过但零命中」视为已 patch 放行，最终可执行性由 probe() 兜底证明。
+        val outcome = CortexLinkerPatcher.patchAllDynamicLinkers(root)
+        if (outcome.eligible <= 0) {
+            log("glibc patch found no eligible ld/libc files; refusing an unpatched rootfs")
+            return false
+        }
+        if (outcome.writeFailures > 0) {
+            // 关键：不写 marker。marker 落盘后下一次 ensureGlibc 会因签名一致直接
+            // 跳过，半 patch 状态就再也修不回来了；保持未写，下一次 ensure 重试。
+            log(
+                "glibc patch write failed for " + outcome.writeFailures +
+                    " file(s); marker not written, will retry on next ensure",
+            )
             return false
         }
         val after = glibcSignature(root, option)
@@ -271,7 +341,14 @@ object LinuxCortexRuntime {
             log("could not write glibc marker: ${it.message}")
             return false
         }
-        log("patched $patched glibc syscall site(s) for Android seccomp")
+        log(
+            if (outcome.patchedSites > 0) {
+                "patched " + outcome.patchedSites + " glibc syscall site(s) for Android seccomp"
+            } else {
+                "glibc call sites already patched (marker was missing); verified " +
+                    outcome.eligible + " file(s)"
+            },
+        )
         return true
     }
 
