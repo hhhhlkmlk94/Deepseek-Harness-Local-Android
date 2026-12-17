@@ -276,10 +276,7 @@ class ExtensionManager(private val ctx: Context) {
             }
             // ── APK 型扩展分支（v1.2.127）：下载 + 校验 + PackageInstaller ──
             if (ext.apkUrl.isNotBlank()) {
-                // fix.10：不再调用系统安装器 + 轮询（本环境无法查询已装应用）。
-                // 只把下载链接交给外部浏览器，由用户自行下载安装。
-                openApkLink(ext.apkUrl)
-                rep(1f, "Opened download link")
+                installApkTask(ext, ext.apkUrl, ext.apkSha256) { p, s -> rep(p, s) }
                 return
             }
             // 阶段 1：网络下载（可并发，每扩展独立 cacheDir）—— 0~0.95
@@ -738,13 +735,6 @@ class ExtensionManager(private val ctx: Context) {
      * 触发系统安装器。**用户必须在系统弹窗里点「安装」**（第三方 App 无法静默装），
      * 点完后 state() 按包名检测为 green。下载进度 0~0.95，安装确认 0.95~1。
      */
-    private fun openApkLink(url: String) {
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(intent)
-    }
-
-    @Suppress("unused")
     private suspend fun installApkTask(
         ext: Extension, apkUrl: String, apkSha256: String,
         report: (Float?, String) -> Unit,
