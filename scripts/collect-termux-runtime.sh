@@ -185,8 +185,13 @@ PY
   cd "$ROOT"
 fi
 
-# 体积修剪：README/TS 类型/sourcemap 可安全删除；LICENSE 一律保留（分发合规）
-find "$ROOT/lib/node_modules" \( -name '*.md' -o -name '*.map' \) -not -iname 'LICENSE*' -delete 2>/dev/null || true
+# 体积修剪：TS 类型/sourcemap 可安全删除；LICENSE 一律保留（分发合规）。
+# fix.8：bundle 的 docs/DETAIL*.md 与 README*.md 必须保留 —— 插件中心按
+# locale 的 meta.detail 声明读取详情文档，裁掉后 UI 报
+# 「插件声明的详细介绍文件无效」（0.3.0-rc.2 实测，全部 experimental bundle
+# 的详情页同病）。这些文件总共几十 KB，README 还是详情页的兜底来源。
+find "$ROOT/lib/node_modules" \( -name '*.md' -o -name '*.map' \) -not -iname 'LICENSE*' \
+  -not -path '*/docs/DETAIL*.md' -not -name 'README*.md' -delete 2>/dev/null || true
 find "$ROOT/lib/node_modules" -type f -name '*.d.ts' -delete 2>/dev/null || true
 
 # ---- 3.6 Android (bionic) 兼容补丁 —— 唯一允许触碰上游的位置，逐条注明理由 ----
