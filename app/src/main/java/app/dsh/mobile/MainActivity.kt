@@ -101,6 +101,22 @@ class MainActivity : ThemedActivity() {
     @Volatile private var backMobile = false
     @Volatile private var backConsumable = false
 
+    /**
+     * fix.9：JS 桥来源门。addJavascriptInterface 不区分来源，顶层页面一旦被导航到
+     * 非本地引擎地址，那个页面也能调用下载/剪贴板/打开/返回桥。这里记录顶层文档
+     * 是否属于 http://127.0.0.1|localhost:<healthyPort>，桥方法先查它。
+     * 由 UI 线程（onPageStarted / doUpdateVisitedHistory）写，JavaBridge 线程读。
+     */
+    @Volatile private var bridgeTrusted = false
+
+    private fun isEngineOrigin(url: String?): Boolean {
+        val uri = runCatching { android.net.Uri.parse(url ?: return false) }.getOrNull() ?: return false
+        if (uri.scheme != "http") return false
+        if (uri.host != "127.0.0.1" && uri.host != "localhost") return false
+        val port = (application as DshApp).supervisor.healthyPort
+        return port > 0 && uri.port == port
+    }
+
     /** 上一次「再按一次退出」的时刻（elapsedRealtime，不受用户改系统时间影响）。 */
     private var lastBackAt = 0L
 
@@ -867,6 +883,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 /** JS 桥回调：blob 转 base64 后落盘到公共 Download/。 */
                 @android.webkit.JavascriptInterface
                 fun saveBase64(mimeType: String?, base64: String?, fileName: String?): String {
+                    if (!bridgeTrusted) return "untrusted origin"
                     val data = base64 ?: return "no data"
                     // 落盘在后台线程做；JS 侧同步拿回执（少量阻塞可接受，blob 通常 < 数十 MB）
                     return runCatching {
@@ -888,6 +905,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             object : Any() {
                 @android.webkit.JavascriptInterface
                 fun copyText(text: String?): Boolean {
+                    if (!bridgeTrusted) return false
                     val t = text ?: return false
                     return runCatching {
                         val cm = getSystemService(android.content.ClipboardManager::class.java)
@@ -902,7 +920,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         // 「用系统程序打开」经此把工作区文件交给 ACTION_VIEW 默认程序或
         // ACTION_SEND 选择器；失败返回 false，插件侧自动落回下载兜底。
         webView.addJavascriptInterface(
-            OpenBridge(applicationContext),
+            OpenBridge(applicationContext) { bridgeTrusted },
             "DshAndroidOpen",
         )
         // 返回栈桥（手机形态布局插件专用）：页面把「当前能不能安全回退」上报
@@ -915,6 +933,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             object : Any() {
                 @android.webkit.JavascriptInterface
                 fun setState(payload: String?) {
+                    if (!bridgeTrusted) return
                     if (payload.isNullOrBlank()) return
                     runCatching { org.json.JSONObject(payload) }.getOrNull()?.let { json ->
                         backMobile = json.optBoolean("mobile", false)
@@ -938,6 +957,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     webPageReady = false
                     mainFrameFailed = false
                     currentMainUrl = url
+                    bridgeTrusted = isEngineOrigin(url)
                 }
             }
 
@@ -1085,6 +1105,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (view === webView) bridgeTrusted = isEngineOrigin(url)
                 updatePreviewChrome(url)
             }
         }

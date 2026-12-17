@@ -1563,6 +1563,14 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         }.getOrDefault(false)
     }
 
+    /** fix.9：lists 下存在 *_Packages* 索引且最新一份在阈值内 → 视为新鲜。 */
+    private fun aptListsFresh(option: LinuxRootfsCatalog.Option): Boolean = runCatching {
+        val lists = File(rootfsDir(option), "var/lib/apt/lists")
+        val newest = lists.listFiles()?.filter { it.isFile && it.name.contains("_Packages") }
+            ?.maxOfOrNull { it.lastModified() } ?: return@runCatching false
+        System.currentTimeMillis() - newest in 0 until APT_LISTS_FRESH_MS
+    }.getOrDefault(false)
+
     /**
      * 把 `/var/lib/apt/lists/partial` 重置成「App uid 可写」。
      *
@@ -1613,6 +1621,8 @@ class LinuxEnvironmentManager(private val ctx: Context) {
     ): AptResult {
         val runner = LinuxContainerRunner.get(ctx)
         val sb = StringBuilder()
+        // fix.9：总截止时间。旧逻辑每步各给 timeoutMs，update/重试/下载/dpkg 叠加最坏半小时+。
+        val deadline = System.currentTimeMillis() + timeoutMs
 
         // ★apt 之前必须先修掉「掉 MCS 分类的符号链接」（2026-11-13 真机）。
         //
@@ -1628,10 +1638,16 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             .onFailure { Log.w(TAG, "pre-apt symlink heal failed: " + it.message) }
 
         fun step(label: String, guestPath: String, args: List<String>): Boolean {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining < 5_000L) {
+                sb.append("$ ").append(label).append("\n!! skipped: overall apt deadline exhausted\n")
+                Log.w(TAG, "$label skipped: deadline exhausted")
+                return false
+            }
             val r = runner.run(
                 guestPath = guestPath,
                 args = args,
-                timeoutMs = timeoutMs,
+                timeoutMs = remaining,
                 skipReady = true,
                 onLine = onLine,
                 option = option,
@@ -1749,7 +1765,12 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         }.onFailure { Log.w(TAG, "dpkg recovery probe failed: " + it.message) }
 
         // ① 先刷新索引（失败不致命：可能是半成品缓存，先清再试一次）
-        if (!step(
+        // fix.9：索引在 APT_LISTS_FRESH_MS 内刷新过就跳过 update（单次 35~37s）；
+        // 若随后 -d install 失败，再强制 update 重试一次，防止旧索引导致假「找不到包」。
+        val listsFresh = aptListsFresh(option)
+        if (listsFresh) {
+            sb.append("$ apt-get update\n[skipped: lists fresh]\n")
+        } else if (!step(
                 "apt-get update",
                 APT_GET,
                 listOf("-o", APT_SANDBOX_OFF, "update"),
@@ -1767,17 +1788,19 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 skipReady = true,
                 option = option,
             )
-            step("apt-get update (retry)", APT_GET, listOf("-o", APT_SANDBOX_OFF, "update"))
+            if (!step("apt-get update (retry)", APT_GET, listOf("-o", APT_SANDBOX_OFF, "update"))) {
+                sb.append("!! apt-get update failed twice: package index unavailable (network/mirror)\n")
+                return AptResult(false, sb.toString())
+            }
         }
 
         // ② 只下载
-        if (!step(
-                "apt-get -d install",
-                APT_GET,
-                listOf("-o", APT_SANDBOX_OFF, "-y", "--no-install-recommends", "-d", "install") + packages,
-            )
-        ) {
-            return AptResult(false, sb.toString())
+        val dlArgs = listOf("-o", APT_SANDBOX_OFF, "-y", "--no-install-recommends", "-d", "install") + packages
+        if (!step("apt-get -d install", APT_GET, dlArgs)) {
+            val retried = listsFresh &&
+                step("apt-get update (forced after stale-index miss)", APT_GET, listOf("-o", APT_SANDBOX_OFF, "update")) &&
+                step("apt-get -d install (retry)", APT_GET, dlArgs)
+            if (!retried) return AptResult(false, sb.toString())
         }
 
         // ③ 从 cache 直接 dpkg -i（glob 交给 sh 展开：容器内没有 Kotlin 侧的目录枚举）
@@ -2267,6 +2290,9 @@ class LinuxEnvironmentManager(private val ctx: Context) {
     }
 
     companion object {
+        /** fix.9：apt 索引新鲜期 6 小时 */
+        private const val APT_LISTS_FRESH_MS = 6L * 60 * 60 * 1000
+
     /** apt-get 的容器内路径（避免每处重复字面量） */
     private const val APT_GET = "/usr/bin/apt-get"
 
