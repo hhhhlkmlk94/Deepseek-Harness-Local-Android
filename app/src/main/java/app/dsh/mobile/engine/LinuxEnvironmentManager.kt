@@ -18,7 +18,8 @@ import java.util.zip.GZIPInputStream
  * ## 这是什么
  *
  * 把联网下载的 Ubuntu base 解包到 `filesDir/linux/distros/ubuntu/`，并用
- * `dsh_alpine`（seccomp 用户态运行器）在其中执行 Linux 程序 —— **全程免 root**。
+ * Cortex v1.28.0 rootless LD_PRELOAD glibc hook（dsh_linux 启动器 +
+ * libcortex-hook.so）在其中执行 Linux 程序 —— **全程免 root**。
  * 现在只保留这一套发行版：glibc 2.39、apt/dpkg、官方 Node tarball。
  *
  * ## 两条专属处理（都是实测踩出来的）
@@ -36,7 +37,7 @@ import java.util.zip.GZIPInputStream
  * ```
  * filesDir/
  *   linux/
- *     runner/dsh_alpine           <- 从 APK 的 libdsh_alpine.so 提取
+ *     runner/dsh_linux            <- 从 APK assets/linux/dsh_linux.sh 部署
  *     distros/ubuntu/             <- glibc 用户态（联网下载后解出）
  *       .dsh-deployed
  *     state/                      <- 会话状态、日志
@@ -318,8 +319,8 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             .onFailure { Log.w(TAG, "seed cache failed (deploy): ${it.message}") }
 
         // POSIX 共享内存目录。/dev 是整棵透传给宿主的，而 Android 宿主**没有**
-        // /dev/shm；dsh_alpine.c 的 is_shm_path() 已把 /dev/shm 排除出透传，
-        // 落到 rootfs 内这个目录。不建它的后果：
+        // /dev/shm；Cortex hook 把 /dev/shm 重定向到 <root>/tmp/shm（LinuxCortexRuntime
+        // 预建 tmp/shm 与 dev/shm），不建它的后果：
         //   - musl 的 shm_open()（实现就是 open("/dev/shm/<name>")）全部 ENOENT
         //   - wlroots 的 headless 后端报 Failed to allocate buffer，sway/weston
         //     的 output 建得出来但永远分配不到帧缓冲，截图全是空
@@ -508,8 +509,8 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         // ★必须与**实际要跑的那个 node** 交叉校验，否则缓存永远不命中。
         //
         // 实测踩到的情形：包从 `engine/bin/node`（bionic v24.18.0）生成，
-        // 而 Linux 模式真正执行的是容器内的 `/usr/bin/node`（musl v22.23.4，
-        // 见 LinuxEngineLauncher.NODE_IN_CONTAINER）。两者版本不同、构建
+        // 而 Linux 模式真正执行的是容器内的 `/opt/node/bin/node`
+        // （Ubuntu glibc 版，见 LinuxRootfsCatalog.GLIBC_NODE_PATH）。两者版本不同、构建
         // 指纹（目录名最后那段 hash）也不同：
         //   engine/bin/node  -> v24.18.0-x64-cf738c9d-0
         //   /usr/bin/node    -> v22.23.4-x64-9ac5647c-0
@@ -1054,7 +1055,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 // 各起记录器，写 35931 时 53 收到 33/60 字节、35931 收到 0）。
                 // 所以 resolv.conf 里写什么端口都没用，只能写纯 IP。
                 //
-                // 真正的桥接在 dsh_alpine 里：
+                // 历史桥接在已删除的 dsh_alpine 里（Cortex hook 不读 DSH_DNS_PORT）：
                 //   出程  sendto/sendmsg  把 127.0.0.1:53 改写成 127.0.0.1:<proxyPort>
                 //   回程  recvfrom/recvmsg 把来源 <proxyPort> 改回 53
                 // 回程这一步**必须有**：musl 的 __res_msend_rc 会校验应答来源端口等于
@@ -1102,7 +1103,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             //
             // 这段代码所在的 writeDistroConfig 被 readiness() 每次冷启都调一次
             // （写 hosts / resolv.conf / 源 / quirks 都是幂等的文件比较，本身很便宜），
-            // 但这里起容器是**昂贵**的：一次完整 fork dsh_alpine + 载入 interp +
+            // 但这里起容器是**昂贵**的：一次完整启动 dsh_linux（Ubuntu ld.so + Cortex hook）+
             // 跑脚本。更致命的是它要抢 LinuxContainerRunner.SEM（只有 3 个许可），
             // 而 ensureReady() 也要抢 —— 一旦许可被占满，tryAcquire 会等满
             // timeoutMs=60_000L，表现为 **Ubuntu 模式 spawn 固定卡 60 秒**
@@ -1723,11 +1724,20 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                     "dpkg left pending state (journal=$journalPending status=$statusPending); " +
                         "running --configure -a",
                 )
-                step(
+                // 恢复步骤的 rc 必须接收（fix.6）：configure 失败（postinst 又挂了
+                // 等）时 status 里仍留 half-configured，之后的每一轮 dpkg -i 都会
+                // 撞同一堵墙。旧代码丢掉返回值，用户看到的只是「缺依赖」，归因
+                // 完全错位。失败时把首要原因写进 transcript 头部并打日志。
+                val recovered = step(
                     "dpkg --configure -a (recover interrupted install)",
                     "/usr/bin/dpkg",
                     listOf("--force-not-root", "--configure", "-a"),
                 )
+                if (!recovered) {
+                    sb.append("!! dpkg --configure -a FAILED: pending dpkg state persists; ")
+                        .append("later install rounds may keep failing for this reason\n")
+                    Log.w(TAG, "dpkg --configure -a failed; pending dpkg state persists")
+                }
             }
         }.onFailure { Log.w(TAG, "dpkg recovery probe failed: " + it.message) }
 
@@ -1869,7 +1879,17 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             val body = head + sb.toString()
             f.writeText(if (body.length > 64_000) body.takeLast(64_000) else body)
         }.onFailure { Log.w(TAG, "apt transcript write failed: " + it.message) }
-        return AptResult(configureOk && missing.isEmpty(), sb.toString())
+        // 成败判据只有一个：⑥ 的终检 missing 是否为空（v1.7.14 的语义 + fix.6 修正）。
+        //
+        // fix.6 之前写的是 `configureOk && missing.isEmpty()`，有两个假阴性：
+        //   · 请求的包**全部已装**（missing 一进来就是空）→ while 循环零次进入，
+        //     configureOk 保持初值 false → 明明无事可做却报失败，调用方写
+        //     attempted 侧标记、触发无意义重试；
+        //   · 循环跑了且包都装上了，但最后一轮 quirks/configure 某步 rc 非 0
+        //     （quirks 脚本 set -e，见 LinuxRootfsCatalog）→ 与「③ 的 rc 不作
+        //     判据」的自家纪律矛盾。
+        // configureOk 只剩 transcript 诊断价值，不参与判据。
+        return AptResult(missing.isEmpty(), sb.toString())
     }
 
     /**
